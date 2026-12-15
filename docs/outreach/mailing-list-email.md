@@ -53,4 +53,4 @@ I am not requesting code inclusion in Bitcoin Core, investment, or
 endorsement — only critical review of whether the claimed gap is real.
 
 Best regards,
-EslaM-X <[SET-YOUR-REAL-EMAIL-BEFORE-SENDING]>
+EslaM-X <eslam.kora60@gmail.com>
