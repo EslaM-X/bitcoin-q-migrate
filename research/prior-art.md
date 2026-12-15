@@ -121,3 +121,25 @@ including the timelocked-coin edge case (see §9).
 predicate + tests; (b) a wallet standard already mandating these checks;
 (c) a demonstration that a check adds no safety beyond ordinary sighash/PSBT
 verification by a correct wallet — and Q-Migrate merges that component away.
+
+## 10. QOP — Quantum Occluded Pair (AvilaLabs, 15 Dec 2026)
+Connor Avila et al., mailing-list post + Delving thread (t=3650): a new
+consensus output type P2QOP (witness v3) committing to E (secp256k1 Schnorr
+key whose pubkey is recovered from the signature, gated by a 16-byte secret
+derived from W's seed) and W (stateful WOTS+C one-time keys at 128 bits, with
+era/day-key trees and a dated-key restore mechanism), plus OP_CHECKSIGQOP.
+Measured on regtest with a Bitcoin Core branch; Python reference + separate
+Rust verifier. Q-Migrate verdict: a *consensus output/signature* proposal —
+orthogonal to MSE-1's wallet/audit envelope, and if adopted, a natural
+destination policy for MSE-1's registry. QOP's restore model (date-bounded
+day keys) is the closest existing answer to the stateful-restore question
+MSE-1 §6 raises; cross-reference added to MSE-1 discussions. Not a duplicate
+of MSE-1/QMR (no migration predicate, receipt, or lifecycle taxonomy).
+
+## 11. PSBT Fields for BIP 445 FROST Signing (Jean Pablo, 15 Dec 2026)
+Draft BIP adding PSBT fields for FROST (following BIP 373 patterns for
+public nonce/partial signature, key-path only), with a regtest reference
+implementation. Q-Migrate verdict: complementary wallet plumbing for a
+threshold classical scheme; relevant precedent that PSBT field standards
+move through the same list-first process MSE-1 follows. No overlap with
+MSE-1's post-quantum migration checks.
