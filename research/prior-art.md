@@ -1,0 +1,123 @@
+# Prior-Art Elimination Review (v0.2, 15 Dec 2026)
+
+Purpose: prove or refute novelty. Q-Migrate's rule (§13 of the paper): any
+component shown to be already covered is merged upstream or withdrawn.
+
+## 1. BIP-360 — Pay-to-Merkle-Root (P2MR) · Draft, assigned 2024-12-18
+Authors: Hunter Beast, Ethan Heilman, Isabel Foxen Duke.
+- Removes the Taproot key-path spend; output commits only to a script-tree
+  Merkle root (SegWit v2, `bc1z...`). Protects against **long-exposure**
+  pubkey attacks; explicitly does **not** provide PQ signatures or protect
+  against short-exposure (mempool) attacks.
+- Q-Migrate relationship: complementary. P2MR is a plausible *destination*
+  output type; MSE-1 validates the migration into it. No overlap claimed.
+
+## 2. BIP-361 — Post Quantum Migration and Legacy Signature Sunset · Draft, assigned 2026-02-11
+Authors: Jameson Lopp et al. Type: Informational; Requires: a TBD PQ
+signature BIP that does not yet exist.
+- Phase A (~160k blocks after activation): sends only to PQ address types.
+- Phase B (~2 years later): ECDSA/Schnorr spends additionally require a
+  quantum-safe **rescue protocol** based on knowledge asymmetry (e.g.
+  hardened BIP-32 parent-key knowledge via ZK proof or commit/reveal);
+  P2PK coins directed to Hourglass-style rules instead.
+- Q-Migrate relationship: BIP-361 governs *consensus sunset*; MSE-1 governs
+  *wallet-side migration execution*. MSE-1 takes no position on whether
+  Phase B should ever activate and is designed to remain useful under
+  voluntary migration, throttling, sunset-with-rescue, or permanent legacy
+  access. That policy neutrality is deliberate differentiation, not evasion:
+  the migration-safety problem exists under every variant.
+
+## 3. SHRINCS / SHRIMPS / OP_CHECKSHRINCS — Blockstream Research
+- SHRINCS (Nick, Dec 2025; OP_CHECKSHRINCS post, May 2026): stateful
+  hash-based signatures. One public key, two paths: compact stateful path
+  (324 B first signature under Dec-2025 parameters; ~580 B under the May-2026
+  toy-proposal parameters — parameters are explicitly not final) and a
+  stateless fallback (~4.3–5.7 KB). SHRIMPS adds a mid-size backup-device
+  path (~3 KB, budget 1,000). Demonstrated on Liquid via Simplicity; a
+  Bitcoin deployment needs a soft fork (Taproot extension, Taproot v2, or
+  P2MR leaves). Published throughput modelling: SLH-DSA ≈0.36 TPS, SHRINCS
+  compact up to ≈3 TPS (full-transaction model, 90-day average tx shape).
+- Q-Migrate relationship: MSE-1 §6 adds what signature-scheme papers
+  deliberately scope out — a *migration-level interlock* for stateful
+  signers (counter monotonicity, budget, restored-device fallback mandate)
+  with test vectors. If Blockstream adopts equivalent migration checks,
+  MSE-1 should fold into their specification.
+
+## 4. Hourglass V1/V2 — Beast & Casey (Apr 2025 / Feb 2026)
+- Rate-limits P2PK spends: V1 one spend/block; V2 additionally ≤1 BTC net
+  per block (excess must return to the original script). ~1.7M BTC in P2PK;
+  unbounded liquidation could take hours, V2 stretches it to decades.
+- Q-Migrate relationship: none competing. Hourglass constrains *legacy
+  P2PK outflow rate*; MSE-1 is neutral to it. Note Hourglass is consensus
+  policy and remains contested (plunge-protection objections on the list).
+
+## 5. BitMEX Research — "Mitigating the Impact of the Quantum Freeze" (9 Feb 2026) ★
+The two-transaction diagram circulated with this project (setup tx with
+`OP_RETURN SHA256` commitment → 100 confirmations → recovery tx) is the
+**Seed Phrase Commitment Method** from this report:
+1. Setup tx spends unrelated PQ-safe funds, publishes
+   `SHA256(seed-words ‖ derivation-path ‖ destination)` in `OP_RETURN`.
+2. Recovery tx spends quasi-frozen legacy coins with a classical signature
+   and puts `seed-words ‖ path ‖ destination ‖ setup-txid` in `OP_RETURN`.
+Authors' own caveats: one-time use only; the seed is then public forever
+(full wallet history linked); if the recovery tx is not confirmed within
+~100 blocks, anyone (incl. censoring miners) can race-spend; heavy node
+burden (incl. address-reuse history checks prune nodes cannot do); variants
+also proposed: private-key commitment (worse), ZKP-of-seed (better privacy,
+seed not revealed, reusable, but needs a soft fork + prover ecosystem).
+**Q-Migrate verdict:** legitimate *post-freeze rescue* research under
+BIP-361 Phase-B assumptions — a different problem from *pre-freeze voluntary
+migration*. For migration, publishing a seed on-chain is strictly dominated
+by simply sweeping to a PQ output with a normal spend. MSE-1 therefore
+**forbids** secret-bearing evidence (`MSE-ERR-LEAK-01`) and never proposes
+on-chain seed reveal. Credit: BitMEX's analysis of knowledge asymmetry and
+the 100-block race window directly informs MSE-1's `UNKNOWN`/`CONFLICTED`
+taxonomy.
+
+## 6. PACTs — Dan Robinson (Paradigm), 1 May 2026
+Provable Address-Control Timestamps: BIP-322 message + secret salt →
+SHA-256 → timestamped via OpenTimestamps batching. Proves address control
+*before* a cutoff without moving coins or revealing anything; pairs with a
+later ZK proof for post-freeze rescue of non-seed wallets. No formal spec yet.
+Q-Migrate verdict: complementary rescue-eligibility primitive; MSE-1's QMR
+differs in purpose (migration evidence after a spend exists) and includes
+chain genesis binding, which PACTs as described do not need. If PACTs
+formalises a commitment format, QMR should reuse it rather than fork it.
+
+## 7. Joint developer statement — 3 Dec 2026
+Antoine Poinsot, Cory Fields, Greg Sanders, Jonas Nick, Matt Corallo,
+Michael Ford, Murch, Pieter Wuille, Tim Ruffing: PQ signatures are now
+"top priority"; draft proposals (signature scheme + Script integration + ≥1
+new output type) targeted by **end of January 2027**, public review, adoption
+by users. Signed as individuals. Trigger context: 2 Dec 2026 US government
+statement on AI-assisted cryptanalysis findings (algorithms unspecified;
+developers state no known concrete attack on Bitcoin).
+Q-Migrate verdict: this is the mainline effort. Q-Migrate must not compete
+with it on signature invention; its only defensible role is the
+migration-safety/test-vector layer those drafts have not yet scoped.
+
+## 8. Other surveyed work
+NIST FIPS 204 (ML-DSA) & FIPS 205 (SLH-DSA) — standardised baselines with
+documented throughput collapse (≈0.5 / 0.36 TPS modelled). Academic/other
+directions repeatedly named on the list: NAEST, lattice opcodes
+(OP_CHECKSIG399-style proposals), block-wide signature aggregation / SNARKs,
+hybrid-signature constructions. Community repos (e.g. presidiobtc/
+bitcoin-quantum) already enumerate migration + legacy-policy options
+including the timelocked-coin edge case (see §9).
+
+## 9. Novelty verdict (what survives elimination)
+
+| Q-Migrate claim | Status after elimination |
+|---|---|
+| New PQ signature algorithm | **Withdrawn** — never claimed |
+| New output type | **Withdrawn** — BIP-360/360-family territory |
+| Legacy freeze/throttle policy | **Withdrawn** — BIP-361/Hourglass territory; MSE-1 is policy-neutral |
+| Seed/commit-reveal rescue | **Withdrawn** — BitMEX/PACTs territory; MSE-1 forbids secret reveal for migration |
+| Deterministic, algorithm-agnostic migration-safety predicate with named error codes, runnable reference validator, and adversarial vectors (destination swap, downgrade, cross-network replay, stateful rollback, restored-device misuse, secret leakage, amount/expiry) | **Survives** — no surveyed work specifies this as a wallet/audit standard with conformance tests |
+| Lifecycle state machine with first-class `UNKNOWN`/`CONFLICTED` + machine-checked invariants | **Survives** as specified here; wallets handle uncertainty implicitly today, without a shared taxonomy |
+| QMR canonical receipt with genesis-hash chain binding | **Survives narrowly** — commit/reveal & PACTs commit to secrets/control; QMR commits to public migration facts only, single-chain-bound, hash != proof |
+
+**Falsification criteria.** Publish any one of: (a) a prior MSE-equivalent
+predicate + tests; (b) a wallet standard already mandating these checks;
+(c) a demonstration that a check adds no safety beyond ordinary sighash/PSBT
+verification by a correct wallet — and Q-Migrate merges that component away.

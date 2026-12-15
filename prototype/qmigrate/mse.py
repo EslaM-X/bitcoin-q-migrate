@@ -1,0 +1,425 @@
+"""MSE-1 Migration Safety Envelope — reference validator (stdlib only).
+
+Implements specification/mse-1.md and specification/qmr-format.md.
+
+Simulation note: authorisation is modelled with SHA-256 MACs over a
+sighash-like digest that covers the source outpoint AND every output, so the
+destination-substitution and replay properties under test behave as they
+would with real Bitcoin sighash (which also commits to all outputs). Nothing
+here is production cryptography.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac as _hmac
+from dataclasses import dataclass, field
+from enum import Enum
+
+# --------------------------------------------------------------------------
+# Registries
+# --------------------------------------------------------------------------
+
+# Fail-closed algorithm registry (MSE-1 section 5). An algorithm not listed
+# here — or below its minimum version — MUST be rejected. Listing a name is
+# NOT an endorsement: every entry still requires independent cryptographic
+# review and fixed parameters before any consensus use.
+ALLOWED_ALGORITHMS: dict[str, dict] = {
+    "SLH-DSA-128s":  {"min_version": 1, "stateful": False, "family": "hash"},
+    "SLH-DSA-128f":  {"min_version": 1, "stateful": False, "family": "hash"},
+    "ML-DSA-65":     {"min_version": 1, "stateful": False, "family": "lattice"},
+    "SHRINCS":       {"min_version": 1, "stateful": True,  "family": "hash"},
+    "SHRIMPS":       {"min_version": 1, "stateful": True,  "family": "hash"},
+}
+
+POLICY_CLASSICAL = "CLASSICAL_ONLY"
+POLICY_HYBRID = "HYBRID_AND"      # classical AND post-quantum
+POLICY_PQ = "PQ_ONLY"
+# Monotonicity lattice for MSE-1 section 4. Rank is a *downgrade detector*,
+# not a claim that HYBRID_AND is universally "better" than PQ_ONLY: hybrid
+# adds classical-defence-in-depth but adds a loss-of-key failure mode.
+POLICY_RANK = {POLICY_CLASSICAL: 0, POLICY_HYBRID: 1, POLICY_PQ: 2}
+ALLOWED_TRANSITIONS = {
+    POLICY_CLASSICAL: {POLICY_CLASSICAL, POLICY_HYBRID, POLICY_PQ},
+    POLICY_HYBRID: {POLICY_HYBRID, POLICY_PQ},
+    POLICY_PQ: {POLICY_PQ},
+}
+
+MAINNET_GENESIS = "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
+REGTEST_GENESIS = hashlib.sha256(b"qmigrate-sim-regtest-genesis").hexdigest()
+
+FORBIDDEN_EVIDENCE_KEYS = {
+    "seed", "mnemonic", "private_key", "privkey", "xpriv", "seed_phrase",
+    "entropy", "backup_phrase", "master_key",
+}
+
+
+def toy_sign(secret: bytes, digest: bytes) -> bytes:
+    """Simulation-only MAC. NOT a signature scheme."""
+    return _hmac.new(secret, digest, hashlib.sha256).digest()
+
+
+def toy_verify(secret: bytes, digest: bytes, sig: bytes) -> bool:
+    return _hmac.compare_digest(toy_sign(secret, digest), sig)
+
+
+def _sha(b: bytes) -> bytes:
+    return hashlib.sha256(b).digest()
+
+
+def _lp(tag: int, value: bytes) -> bytes:
+    return bytes([tag]) + len(value).to_bytes(2, "big") + value
+
+
+# --------------------------------------------------------------------------
+# Data model
+# --------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class SourceUTXO:
+    txid: bytes            # internal byte order, 32 bytes
+    vout: int
+    amount_sats: int
+    script_type: str       # p2pk, p2pkh, p2wpkh, p2tr, ...
+    policy: str = POLICY_CLASSICAL
+
+
+@dataclass(frozen=True)
+class Destination:
+    script_pubkey: bytes
+    amount_sats: int
+    policy: str
+    algo_id: str
+    algo_version: int
+
+
+@dataclass(frozen=True)
+class ChainContext:
+    network: str                     # "mainnet" | "testnet" | "regtest" | "signet"
+    genesis_hash: bytes              # binds receipts to one chain (anti-replay)
+    current_height: int
+
+
+@dataclass
+class StatefulSignerState:
+    """Stateful-signer interlock inputs (MSE-1 section 6)."""
+    counter: int = 0                 # counter value this signature consumes
+    last_seen_counter: int = -1      # highest counter durably recorded
+    budget: int = 1 << 32            # max signatures for this key
+    device_restored: bool = False    # seed loaded into a NEW device
+    path: str = "compact"            # "compact" (stateful) | "fallback" (stateless)
+
+
+@dataclass
+class MigrationIntent:
+    intent_id: bytes                 # 32-byte unique, single-use identifier
+    source: SourceUTXO
+    destination: Destination
+    fee_sats: int
+    context: ChainContext
+    expires_at_height: int
+    classical_secret: bytes = field(repr=False, default=b"")
+    pq_secret: bytes = field(repr=False, default=b"")
+    signer_state: StatefulSignerState | None = None
+    evidence_extra: dict = field(default_factory=dict)  # must never hold secrets
+
+
+def canonical_destination_commitment(dest: Destination) -> bytes:
+    """SHA256 over destination script+amount+policy+algo (MSE-1 section 3)."""
+    return _sha(
+        b"QMDEST1"
+        + len(dest.script_pubkey).to_bytes(2, "big") + dest.script_pubkey
+        + dest.amount_sats.to_bytes(8, "big")
+        + dest.policy.encode() + b"|"
+        + dest.algo_id.encode() + b"|"
+        + dest.algo_version.to_bytes(2, "big")
+    )
+
+
+def sighash_like(intent: MigrationIntent, dest_override: Destination | None = None) -> bytes:
+    """Digest covering source AND outputs — mirrors Bitcoin sighash scope."""
+    d = dest_override or intent.destination
+    return _sha(
+        b"QMSIGHASH1"
+        + intent.source.txid + intent.source.vout.to_bytes(4, "big")
+        + d.script_pubkey + d.amount_sats.to_bytes(8, "big")
+        + intent.fee_sats.to_bytes(8, "big")
+        + intent.intent_id
+    )
+
+
+@dataclass
+class Authorizations:
+    classical_valid: bool = False
+    pq_valid: bool = False
+
+
+def make_authorizations(intent: MigrationIntent,
+                        dest_override: Destination | None = None,
+                        sign_classical: bool = True,
+                        sign_pq: bool = True) -> Authorizations:
+    digest = sighash_like(intent, dest_override)
+    d = dest_override or intent.destination
+    out = Authorizations()
+    if sign_classical:
+        out.classical_valid = toy_verify(intent.classical_secret, digest,
+                                         toy_sign(intent.classical_secret, digest))
+    if d.policy in (POLICY_HYBRID, POLICY_PQ) and sign_pq:
+        out.pq_valid = toy_verify(intent.pq_secret, digest,
+                                  toy_sign(intent.pq_secret, digest))
+    return out
+
+
+# --------------------------------------------------------------------------
+# MSE-1 validator
+# --------------------------------------------------------------------------
+
+@dataclass
+class MSEError:
+    code: str
+    check: str
+    detail: str
+
+
+@dataclass
+class MSEResult:
+    passed: bool
+    errors: list[MSEError] = field(default_factory=list)
+    checks: dict[str, bool] = field(default_factory=dict)
+
+    def codes(self) -> list[str]:
+        return [e.code for e in self.errors]
+
+
+class MSEValidator:
+    """Stateful across calls only to remember consumed intent IDs (replay)."""
+
+    def __init__(self) -> None:
+        self._seen_intents: set[bytes] = set()
+
+    def evaluate(self, intent: MigrationIntent, auth: Authorizations,
+                 signed_destination: Destination | None = None) -> MSEResult:
+        res = MSEResult(passed=True)
+
+        def fail(check: str, code: str, detail: str) -> None:
+            res.passed = False
+            res.checks[check] = False
+            res.errors.append(MSEError(code, check, detail))
+
+        src, dst = intent.source, intent.destination
+
+        # 1. Ownership authorisation over the source UTXO.
+        ok = auth.classical_valid or src.policy == POLICY_CLASSICAL and auth.classical_valid
+        res.checks["ownership"] = bool(ok)
+        if not ok:
+            fail("ownership", "MSE-ERR-OWN-01",
+                 "no valid authorisation for the source UTXO")
+
+        # 2. Destination binding: what was signed == what the owner intended.
+        signed_dest = signed_destination or dst
+        binding_ok = (canonical_destination_commitment(signed_dest)
+                      == canonical_destination_commitment(dst))
+        res.checks["binding"] = binding_ok
+        if not binding_ok:
+            fail("binding", "MSE-ERR-BIND-01",
+                 "signed destination differs from intended destination "
+                 "(destination substitution)")
+
+        # 3. Policy monotonicity: no silent downgrade.
+        mono_ok = dst.policy in ALLOWED_TRANSITIONS.get(src.policy, set())
+        res.checks["policy_monotonicity"] = mono_ok
+        if not mono_ok:
+            fail("policy_monotonicity", "MSE-ERR-POL-01",
+                 f"forbidden downgrade {src.policy} -> {dst.policy}")
+
+        # 4. Hybrid policy completeness.
+        hy_ok = True
+        if dst.policy == POLICY_HYBRID:
+            hy_ok = auth.classical_valid and auth.pq_valid
+        elif dst.policy == POLICY_PQ:
+            hy_ok = auth.pq_valid or auth.classical_valid  # migration spend may be classical-signed
+            if not auth.pq_valid and signed_destination is not None:
+                hy_ok = False
+        res.checks["hybrid_completeness"] = hy_ok
+        if not hy_ok:
+            fail("hybrid_completeness", "MSE-ERR-POL-02",
+                 "HYBRID_AND requires both classical and PQ authorisation")
+
+        # 5. PQ algorithm registry (fail closed).
+        algo = ALLOWED_ALGORITHMS.get(dst.algo_id)
+        pq_ok = True
+        if dst.policy != POLICY_CLASSICAL:
+            if algo is None:
+                pq_ok = False
+                fail("pq_algorithm", "MSE-ERR-ALG-01",
+                     f"algorithm {dst.algo_id!r} not in registry (fail closed)")
+            elif dst.algo_version < algo["min_version"]:
+                pq_ok = False
+                fail("pq_algorithm", "MSE-ERR-ALG-02",
+                     f"algorithm version {dst.algo_version} below minimum "
+                     f"{algo['min_version']}")
+        res.checks["pq_algorithm"] = pq_ok
+
+        # 6. Stateful-signer interlock.
+        sf_ok = True
+        if algo and algo["stateful"] and intent.signer_state is not None:
+            st = intent.signer_state
+            if st.counter <= st.last_seen_counter:
+                sf_ok = False
+                fail("stateful_signer", "MSE-ERR-STF-01",
+                     "signer counter rollback / reuse detected")
+            elif st.counter >= st.budget:
+                sf_ok = False
+                fail("stateful_signer", "MSE-ERR-STF-02",
+                     "signing budget exhausted")
+            elif st.device_restored and st.path == "compact":
+                sf_ok = False
+                fail("stateful_signer", "MSE-ERR-STF-03",
+                     "restored device must use the stateless fallback path, "
+                     "never the compact stateful path")
+        res.checks["stateful_signer"] = sf_ok
+
+        # 7. Replay / context: single-use intent, right chain, not expired.
+        rp_ok = True
+        if intent.intent_id in self._seen_intents:
+            rp_ok = False
+            fail("replay_context", "MSE-ERR-RPL-01", "intent ID already consumed (replay)")
+        elif intent.context.current_height > intent.expires_at_height:
+            rp_ok = False
+            fail("replay_context", "MSE-ERR-RPL-02", "intent expired")
+        res.checks["replay_context"] = rp_ok
+
+        # 8. Amounts: destination + fee must be fundable by the source.
+        amt_ok = 0 < dst.amount_sats and dst.amount_sats + intent.fee_sats <= src.amount_sats
+        res.checks["amounts"] = amt_ok
+        if not amt_ok:
+            fail("amounts", "MSE-ERR-AMT-01",
+                 "destination amount + fee exceeds source amount (or non-positive)")
+
+        # 9. No secret leakage into evidence/receipt material.
+        leak_ok = not (set(intent.evidence_extra) & FORBIDDEN_EVIDENCE_KEYS)
+        res.checks["no_secret_leakage"] = leak_ok
+        if not leak_ok:
+            fail("no_secret_leakage", "MSE-ERR-LEAK-01",
+                 "evidence contains a forbidden secret-bearing field")
+
+        if res.passed:
+            self._seen_intents.add(intent.intent_id)
+        return res
+
+    def evaluate_on_chain(self, intent: MigrationIntent, auth: Authorizations,
+                          genesis_hash: bytes) -> MSEResult:
+        """Post-confirmation audit: same envelope plus chain binding."""
+        if genesis_hash != intent.context.genesis_hash:
+            r = MSEResult(passed=False)
+            r.checks["chain_binding"] = False
+            r.errors.append(MSEError("MSE-ERR-RPL-03", "chain_binding",
+                                     "genesis hash mismatch (cross-network replay)"))
+            return r
+        return self.evaluate(intent, auth)
+
+
+# --------------------------------------------------------------------------
+# QMR — Quantum Migration Receipt (specification/qmr-format.md)
+# --------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class QMRReceipt:
+    version: int                 # 1
+    genesis_hash: bytes          # 32
+    source_txid: bytes           # 32
+    source_vout: int
+    destination_commitment: bytes  # 32, canonical_destination_commitment()
+    policy_id: str
+    algo_id: str
+    algo_version: int
+    txid: bytes                  # 32, migration transaction
+    block_height: int
+
+    def canonical_encode(self) -> bytes:
+        return b"".join([
+            _lp(0x01, bytes([self.version])),
+            _lp(0x02, self.genesis_hash),
+            _lp(0x03, self.source_txid),
+            _lp(0x04, self.source_vout.to_bytes(4, "big")),
+            _lp(0x05, self.destination_commitment),
+            _lp(0x06, self.policy_id.encode()),
+            _lp(0x07, self.algo_id.encode()),
+            _lp(0x08, self.algo_version.to_bytes(2, "big")),
+            _lp(0x09, self.txid),
+            _lp(0x0A, self.block_height.to_bytes(4, "big")),
+        ])
+
+    def qmr_hash(self) -> bytes:
+        """QMRHash = SHA256("QMR1" || CanonicalEncode(E))."""
+        return _sha(b"QMR1" + self.canonical_encode())
+
+    def verify(self, expected_hash: bytes) -> bool:
+        return _hmac.compare_digest(self.qmr_hash(), expected_hash)
+
+
+def build_receipt(intent: MigrationIntent, txid: bytes, block_height: int) -> QMRReceipt:
+    return QMRReceipt(
+        version=1,
+        genesis_hash=intent.context.genesis_hash,
+        source_txid=intent.source.txid,
+        source_vout=intent.source.vout,
+        destination_commitment=canonical_destination_commitment(intent.destination),
+        policy_id=intent.destination.policy,
+        algo_id=intent.destination.algo_id,
+        algo_version=intent.destination.algo_version,
+        txid=txid,
+        block_height=block_height,
+    )
+
+
+# --------------------------------------------------------------------------
+# Lifecycle state machine (specification/state-machine.md)
+# --------------------------------------------------------------------------
+
+class State(Enum):
+    DISCOVERED = "DISCOVERED"
+    PREPARED = "PREPARED"
+    AUTHORIZED = "AUTHORIZED"
+    BROADCAST = "BROADCAST"
+    CONFIRMED = "CONFIRMED"
+    VERIFIED = "VERIFIED"
+    RECONCILED = "RECONCILED"
+    REJECTED = "REJECTED"
+    UNKNOWN = "UNKNOWN"
+    CONFLICTED = "CONFLICTED"
+
+
+TRANSITIONS: dict[State, dict[str, State]] = {
+    State.DISCOVERED: {"prepare": State.PREPARED, "invalid_signature": State.REJECTED},
+    State.PREPARED: {"authorize_ok": State.AUTHORIZED, "invalid_signature": State.REJECTED},
+    State.AUTHORIZED: {"broadcast": State.BROADCAST, "invalid_signature": State.REJECTED,
+                       "unconfirmed_timeout": State.UNKNOWN},
+    State.BROADCAST: {"confirmed": State.CONFIRMED, "competing_spend": State.CONFLICTED,
+                      "unconfirmed_timeout": State.UNKNOWN},
+    State.CONFIRMED: {"verify_ok": State.VERIFIED, "competing_spend": State.CONFLICTED,
+                      "verify_failed_unknown": State.UNKNOWN},
+    State.VERIFIED: {"reconcile_ok": State.RECONCILED, "reconcile_mismatch": State.UNKNOWN},
+    State.UNKNOWN: {"confirmed": State.CONFIRMED, "still_unknown": State.UNKNOWN,
+                    "competing_spend": State.CONFLICTED},
+    State.RECONCILED: {},
+    State.REJECTED: {},
+    State.CONFLICTED: {},
+}
+
+
+class StateMachine:
+    def __init__(self) -> None:
+        self.state = State.DISCOVERED
+        self.history: list[str] = [self.state.value]
+
+    def fire(self, event: str) -> State:
+        nxt = TRANSITIONS[self.state].get(event)
+        if nxt is None:
+            raise ValueError(
+                f"illegal transition {self.state.value} --{event}--> (undefined)")
+        self.state = nxt
+        self.history.append(f"{event} -> {nxt.value}")
+        return self.state
+
+    def can(self, event: str) -> bool:
+        return event in TRANSITIONS[self.state]

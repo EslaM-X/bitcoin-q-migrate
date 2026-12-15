@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Delving Bitcoin discussion
+    url: https://delvingbitcoin.org
+    about: Protocol-design discussion happens there; link the thread here afterwards.
+  - name: bitcoindev mailing list
+    url: https://groups.google.com/g/bitcoindev
+    about: Consensus-adjacent vetting per BIP-2/BIP-3 happens there, before any BIPs PR.

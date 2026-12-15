@@ -1,0 +1,22 @@
+name: tests
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Adversarial suite
+        working-directory: prototype
+        run: python3 -m unittest test_qmigrate -v
+      - name: Lifecycle model-check
+        run: python3 formal-model/model_check.py
+      - name: Vectors are current
+        working-directory: prototype
+        run: |
+          python3 generate_vectors.py
+          git diff --exit-code ../test-vectors/

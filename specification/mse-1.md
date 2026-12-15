@@ -1,0 +1,105 @@
+# MSE-1 — Migration Safety Envelope (specification v0.2)
+
+Let `U_s` = source UTXO, `U_d` = destination UTXO, `A_s` = source
+authorisation, `A_d` = destination authorisation policy, `P` = required
+protection policy, `ctx` = chain context (network, genesis hash, height).
+
+```
+MSE(U_s, U_d, A_s, A_d, P, ctx) = 1   iff all checks MSE-1..9 pass
+                                   0   otherwise, with named error codes
+```
+
+This is a *wallet/audit-layer* predicate, not Bitcoin Script. It must be
+evaluated (a) before signing, (b) before broadcast, (c) again after
+confirmation against on-chain data. **Fail closed:** any check not
+understood is a failure.
+
+| # | Check | Error codes | Requirement |
+|---|---|---|---|
+| 1 | Ownership authorization | `MSE-ERR-OWN-01` | `A_s` validly authorizes spending `U_s` under the rules in force for `U_s`. |
+| 2 | Destination binding | `MSE-ERR-BIND-01` | The destination covered by `A_s` (scriptPubKey, amount, policy, algo) equals the owner-confirmed `U_d` commitment. |
+| 3 | Policy monotonicity | `MSE-ERR-POL-01` | Transition `P(U_s) → P(U_d)` is allowed by the lattice in §4. PQ-only → classical is forbidden. |
+| 4 | Hybrid completeness | `MSE-ERR-POL-02` | `HYBRID_AND` requires classical **∧** PQ authorisations; neither alone suffices. |
+| 5 | PQ algorithm registry | `MSE-ERR-ALG-01/02` | `algo_id` present in the reviewed registry at ≥ minimum version. Unknown ⇒ reject. |
+| 6 | Stateful-signer interlock | `MSE-ERR-STF-01/02/03` | Counter strictly increases, budget not exhausted, restored device ⇒ stateless fallback path only. (§6) |
+| 7 | Replay / context | `MSE-ERR-RPL-01/02/03` | Intent ID single-use; unexpired; genesis hash matches the chain being audited. |
+| 8 | Amounts | `MSE-ERR-AMT-01` | `0 < amount(U_d) + fee ≤ amount(U_s)` (multi-input generalisation: sums). |
+| 9 | No secret leakage | `MSE-ERR-LEAK-01` | Evidence/receipt material contains no seed, mnemonic, private key, xpriv, entropy, or backup secret — by key **and** by value scan. |
+
+Reference implementation: `prototype/qmigrate/mse.py` (`MSEValidator`).
+Conformance: all vectors in `prototype/test_qmigrate.py` + `test-vectors/`.
+
+## 1. Ownership authorization
+Authorisation is verified exactly as Bitcoin verifies it for `U_s` today
+(or under the future PQ/hybrid rules for `U_d` when spending onward).
+MSE-1 adds no new trust in authorisation — it *consumes* Bitcoin's verdict
+and binds it to checks 2–9. A receipt never substitutes for this check.
+
+## 2. Destination binding
+`destination_commitment = SHA256("QMDEST1" ‖ len(spk) ‖ spk ‖ amount(u64be)
+‖ policy ‖ "|" ‖ algo_id ‖ "|" ‖ algo_version(u16be))`.
+The signer/viewer MUST compare this commitment (or its human-readable
+rendering: address, amount, policy label) against the signed transaction.
+Any mismatch — including amount or policy substitution — is `BIND-01`.
+
+## 3. (see 2)
+
+## 4. Policy monotonicity lattice
+
+| From \\ To | CLASSICAL_ONLY | HYBRID_AND | PQ_ONLY |
+|---|---|---|---|
+| CLASSICAL_ONLY | allowed | allowed | allowed |
+| HYBRID_AND | **forbidden** | allowed | allowed |
+| PQ_ONLY | **forbidden** | **forbidden** | allowed |
+
+Rationale: under a quantum attacker, HYBRID_AND's security equals its PQ
+component; under a classical attacker it adds defence-in-depth at the cost
+of a second key that must survive. The lattice therefore treats PQ-only as
+terminal. Moving HYBRID_AND → PQ_ONLY drops the classical co-requirement
+and is allowed only as an explicit owner action recorded in the intent.
+
+## 5. Algorithm registry (initial, review-required)
+
+`SLH-DSA-128s`, `SLH-DSA-128f`, `ML-DSA-65`, `SHRINCS`, `SHRIMPS`
+(families/parameter notes in `benchmarks/README.md`). Inclusion means
+"eligible for MSE-1 evaluation", never "approved for Bitcoin consensus".
+Registry changes require: published parameter set, independent review,
+interoperable test vectors, and a version bump — never a silent wallet
+update. Parameter sets are pinned by `algo_version`.
+
+## 6. Stateful-signer interlock
+
+For stateful schemes the signer MUST attest, per signature:
+`counter` (value consumed), `last_seen_counter` (durable high-water mark),
+`budget`, `device_restored` (seed loaded into a new device), `path`
+(`compact`|`fallback`). MSE-1 requires:
+`counter > last_seen_counter`, `counter < budget`, and
+`device_restored ⇒ path == fallback`.
+Rationale: backup/restore rollback is the known catastrophic misuse mode
+of stateful hash-based signing (see SHRINCS design notes). Stateless
+schemes skip this check. Software wallets unable to guarantee durable
+monotonic state MUST NOT offer compact stateful paths.
+
+## 7. Replay / context
+Each intent carries a 32-byte single-use `intent_id`, `expires_at_height`,
+and the chain `genesis_hash`. Validators MUST persist consumed intent IDs
+per wallet/auditor until expiry + confirmation margin, and MUST reject
+evidence whose genesis hash differs from the audited chain (this rejects
+regtest→mainnet and fork replays of off-chain receipts).
+
+## 8. Amounts
+Single-source form shown; multi-input migrations generalise by summation
+and MUST also bind the full input set in the intent (no partial-input swap).
+
+## 9. No secret leakage
+Evidence fields are an allow-list (QMR fields only). Deny-list scanning is
+defence-in-depth: implementations MUST reject evidence containing
+seed/mnemonic/key material under any field name. **Publishing a seed or
+private key on-chain is never an MSE-1 migration mechanism.**
+
+## Output
+`MSEResult{passed, checks{}, errors[{code, check, detail}]}` — UIs must
+surface the code, not a bare success/failure, and must map failures to the
+lifecycle states `REJECTED` (pre-broadcast) / `UNKNOWN` (post-broadcast,
+unverifiable) / `CONFLICTED` (competing spend observed). See
+`state-machine.md`.

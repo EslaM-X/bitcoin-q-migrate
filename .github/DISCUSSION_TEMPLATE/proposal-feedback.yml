@@ -1,0 +1,19 @@
+title: "Feedback: "
+labels: [feedback]
+body:
+  - type: textarea
+    attributes:
+      label: What are you reviewing?
+      description: Paper section, spec, prototype module, or test vector.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Your assessment
+      description: "ACK / Concept ACK / NACK (with reasons). Prior-art pointers especially welcome."
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Suggested change
+      required: false
