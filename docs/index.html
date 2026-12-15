@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Q-Migrate — Bitcoin Post-Quantum Migration Safety Framework</title>
+<meta name="description" content="MSE-1: an algorithm-agnostic, verifiable safety envelope for migrating Bitcoin UTXOs to post-quantum authorization. Independent research by EslaM-X.">
+<style>
+  :root{--bg:#0b0e14;--card:#131824;--line:#263049;--text:#e8ecf3;--muted:#9aa7bd;--accent:#f7931a;--green:#3fb97c;--red:#e5534b;--blue:#58a6ff}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;line-height:1.6}
+  .wrap{max-width:880px;margin:0 auto;padding:32px 20px 64px}
+  h1{font-size:2rem;margin:.2em 0} h2{font-size:1.3rem;margin-top:2em;color:var(--accent)}
+  .tag{color:var(--muted)} .badge{display:inline-block;padding:.15em .6em;border:1px solid var(--line);border-radius:999px;font-size:.8rem;color:var(--muted)}
+  .badge.warn{color:#f0b429;border-color:#5c4a12} .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:14px 0}
+  code{background:#0d1117;border:1px solid var(--line);border-radius:6px;padding:.1em .35em;font-size:.92em}
+  a{color:var(--blue)} .flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-weight:600}
+  .box{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:#0d1117}
+  .arrow{color:var(--accent)} .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+  .ok{color:var(--green)} .muted{color:var(--muted)} ul{padding-left:1.2em}
+  footer{margin-top:3em;color:var(--muted);font-size:.9em;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="badge warn">Independent research v0.2 — not a BIP, not adopted, no consensus change requested</span>
+  <h1>Q-Migrate <span class="tag">/ MSE-1</span></h1>
+  <p><strong>Your Keys. Your Coins. Your Migration. No Central Authority.</strong></p>
+  <p>Bitcoin's post-quantum signature upgrade is necessary but not sufficient. It does not answer whether a specific migration moved the right UTXO, to the destination the owner chose, under a policy at least as strong as before, on the right network, with a stateful signer that has not rolled back — and whether anyone can re-check it afterwards without trusting the wallet that did it.</p>
+  <p>Q-Migrate is an algorithm-agnostic <strong>Migration Safety Envelope</strong> around the migration transaction itself: a deterministic validation predicate (MSE-1), a canonical evidence receipt (QMR), an explicit lifecycle with honest <code>UNKNOWN</code> outcomes, and an adversarial conformance test suite.</p>
+
+  <h2>Migration flow</h2>
+  <div class="card flow">
+    <span class="box">Legacy UTXO<br><small class="muted">classical signature</small></span><span class="arrow">→</span>
+    <span class="box">MSE-1 validation<br><small class="muted">ownership · binding · policy · PQ · stateful · replay</small></span><span class="arrow">→</span>
+    <span class="box">QMR receipt<br><small class="muted">public facts only, no secrets</small></span><span class="arrow">→</span>
+    <span class="box">Quantum-resistant UTXO<br><small class="muted">PQ-only or Hybrid AND</small></span>
+  </div>
+
+  <h2>The three contributions</h2>
+  <div class="grid">
+    <div class="card"><strong>MSE-1 predicate</strong><p>Nine fail-closed checks with named error codes (<code>MSE-ERR-*</code>): destination-substitution, silent-downgrade, replay (including cross-network), stateful-signer rollback, and secret-leakage rejection.</p></div>
+    <div class="card"><strong>QMR receipt</strong><p><code>QMRHash = SHA256("QMR1" ‖ CanonicalEncode(E))</code>, bound to one chain's genesis hash. A hash is not a signature — ownership proof remains Bitcoin's spend rules.</p></div>
+    <div class="card"><strong>Lifecycle</strong><p><code>DISCOVERED → … → RECONCILED</code> with <code>REJECTED</code>/<code>UNKNOWN</code>/<code>CONFLICTED</code> first-class. BROADCAST ≠ CONFIRMED ≠ VERIFIED. Invariants machine-checked (BFS over all paths).</p></div>
+  </div>
+
+  <h2>Principles</h2>
+  <ul>
+    <li><strong>NoActivity ≠ LostOwnership.</strong> No confiscation, freeze, or redistribution — under any justification.</li>
+    <li><strong>No central authority.</strong> No admin key, oracle, or certificate issuer.</li>
+    <li><strong>Algorithm agility without downgrade.</strong> A reviewed, version-pinned registry — never a silent wallet choice.</li>
+    <li><strong>Secrets never go on-chain.</strong> Publication of a seed for migration is rejected by construction.</li>
+    <li><strong>Policy-neutral.</strong> Compatible with voluntary migration, Hourglass throttling, BIP-361 sunset-with-rescue, or permanent legacy access.</li>
+  </ul>
+
+  <h2>Verify it yourself</h2>
+  <div class="card"><code>python3 -m unittest test_qmigrate -v</code> <span class="muted">(23 adversarial tests, stdlib only)</span><br>
+  <code>python3 formal-model/model_check.py</code> <span class="muted">(lifecycle invariants)</span></div>
+  <p class="muted">Prototype signatures are clearly-labelled simulation stand-ins, not production cryptography.</p>
+
+  <h2>Engage</h2>
+  <div class="card">
+    <ul>
+      <li>Repository: <a href="https://github.com/EslaM-X/bitcoin-q-migrate">github.com/EslaM-X/bitcoin-q-migrate</a></li>
+      <li>Paper: <a href="https://github.com/EslaM-X/bitcoin-q-migrate/blob/main/paper/Q-MIGRATE_v0.2.md">paper/Q-MIGRATE_v0.2.md</a></li>
+      <li>Discussion: <a href="https://github.com/EslaM-X/bitcoin-q-migrate/discussions/4">research release &amp; review request</a></li>
+      <li>Release: <a href="https://github.com/EslaM-X/bitcoin-q-migrate/releases/tag/v0.2.0">v0.2.0</a></li>
+    </ul>
+    <p>Critique — especially prior-art pointers that show duplication — is the most valuable contribution possible (paper §13: merge or withdraw).</p>
+  </div>
+
+  <footer>
+    Bitcoin must evolve its cryptography without surrendering ownership, decentralization, or verifiability.<br>
+    Verify Before Migration. Prove After Migration. Hold When Ownership Is Uncertain.<br>
+    Independent research by EslaM-X. Code MIT · documentation CC BY 4.0 · BIP draft BSD-2-Clause.
+  </footer>
+</div>
+</body>
+</html>
