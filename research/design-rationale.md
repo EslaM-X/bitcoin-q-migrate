@@ -18,7 +18,7 @@ politically hard parts.
 
 Following Satoshi's engineering instinct — the best primitive is the one
 already securing the system. QMR uses only SHA-256 (already trusted for
-PoW, Merkle trees, addresses) with domain separation (`"QMR1"`), TLV
+PoW, Merkle trees, addresses) with domain separation (`"QMR2"`), TLV
 canonical encoding, and fixed-width integers. No new assumptions, no ZK
 machinery, no trusted setup. Where ZK/commit-reveal rescue is genuinely
 needed (post-freeze, knowledge-asymmetry cases), Q-Migrate defers to

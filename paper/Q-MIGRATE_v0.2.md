@@ -27,7 +27,7 @@ policy-neutral toward the contested legacy-coin questions (voluntary
 migration, throttling, sunset-with-rescue, permanent legacy access) and
 composes with BIP-360 (P2MR), BIP-361, Hourglass, SHRINCS/OP_CHECKSHRINCS,
 BitMEX rescue research, and PACTs rather than competing with them. A runnable
-reference validator, 23 adversarial tests, deterministic test vectors, and a
+reference validator, 27 adversarial tests, deterministic test vectors, and a
 model-checked lifecycle accompany this paper. Central proposition: *a
 cryptographic upgrade must protect not only the ability to spend Bitcoin, but
 the continuity and verifiability of ownership throughout the transition.*
@@ -178,7 +178,7 @@ all invariants hold).
 
 ## 9. Verification & validation
 Each security claim maps to a reproducible test (`prototype/test_qmigrate.py`,
-23 tests, all passing at v0.2): valid PQ & hybrid migrations; destination
+27 tests, all passing at v0.2): valid PQ & hybrid migrations; destination
 substitution; PQ→classical downgrade; incomplete hybrid; unknown/old
 algorithm; intent replay; cross-network (genesis) replay; expiry; signer
 rollback; budget exhaustion; restored-device compact-path misuse;

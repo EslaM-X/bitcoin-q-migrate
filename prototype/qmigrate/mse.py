@@ -324,7 +324,7 @@ class MSEValidator:
 
 @dataclass(frozen=True)
 class QMRReceipt:
-    version: int                 # 1
+    version: int                 # 2 (v2 adds field 0x0B; see qmr-format.md)
     genesis_hash: bytes          # 32
     source_txid: bytes           # 32
     source_vout: int
@@ -334,6 +334,7 @@ class QMRReceipt:
     algo_version: int
     txid: bytes                  # 32, migration transaction
     block_height: int
+    confirm_block_hash: bytes    # 32, internal byte order; block the wallet observed
 
     def canonical_encode(self) -> bytes:
         return b"".join([
@@ -347,19 +348,21 @@ class QMRReceipt:
             _lp(0x08, self.algo_version.to_bytes(2, "big")),
             _lp(0x09, self.txid),
             _lp(0x0A, self.block_height.to_bytes(4, "big")),
+            _lp(0x0B, self.confirm_block_hash),
         ])
 
     def qmr_hash(self) -> bytes:
-        """QMRHash = SHA256("QMR1" || CanonicalEncode(E))."""
-        return _sha(b"QMR1" + self.canonical_encode())
+        """QMRHash = SHA256("QMR2" || CanonicalEncode(E)) for v2 receipts."""
+        return _sha(b"QMR2" + self.canonical_encode())
 
     def verify(self, expected_hash: bytes) -> bool:
         return _hmac.compare_digest(self.qmr_hash(), expected_hash)
 
 
-def build_receipt(intent: MigrationIntent, txid: bytes, block_height: int) -> QMRReceipt:
+def build_receipt(intent: MigrationIntent, txid: bytes, block_height: int,
+                  confirm_block_hash: bytes) -> QMRReceipt:
     return QMRReceipt(
-        version=1,
+        version=2,
         genesis_hash=intent.context.genesis_hash,
         source_txid=intent.source.txid,
         source_vout=intent.source.vout,
@@ -369,6 +372,7 @@ def build_receipt(intent: MigrationIntent, txid: bytes, block_height: int) -> QM
         algo_version=intent.destination.algo_version,
         txid=txid,
         block_height=block_height,
+        confirm_block_hash=confirm_block_hash,
     )
 
 
@@ -397,11 +401,21 @@ TRANSITIONS: dict[State, dict[str, State]] = {
     State.BROADCAST: {"confirmed": State.CONFIRMED, "competing_spend": State.CONFLICTED,
                       "unconfirmed_timeout": State.UNKNOWN},
     State.CONFIRMED: {"verify_ok": State.VERIFIED, "competing_spend": State.CONFLICTED,
-                      "verify_failed_unknown": State.UNKNOWN},
-    State.VERIFIED: {"reconcile_ok": State.RECONCILED, "reconcile_mismatch": State.UNKNOWN},
+                      "verify_failed_unknown": State.UNKNOWN,
+                      "reorg_orphaned": State.UNKNOWN,
+                      "reorg_competing_confirmed": State.CONFLICTED},
+    State.VERIFIED: {"reconcile_ok": State.RECONCILED, "reconcile_mismatch": State.UNKNOWN,
+                     "reorg_orphaned": State.UNKNOWN,
+                     "reorg_competing_confirmed": State.CONFLICTED},
     State.UNKNOWN: {"confirmed": State.CONFIRMED, "still_unknown": State.UNKNOWN,
                     "competing_spend": State.CONFLICTED},
-    State.RECONCILED: {},
+    # RECONCILED is NOT terminal: a reorg can orphan the confirming block.
+    # The receipt is retained for audit; completion is withdrawn to UNKNOWN
+    # (or CONFLICTED if a competing spend is confirmed), and re-confirmation
+    # requires fresh verification and a fresh receipt. Key retirement is a
+    # separate explicit recovery-policy decision, never implied by RECONCILED.
+    State.RECONCILED: {"reorg_orphaned": State.UNKNOWN,
+                       "reorg_competing_confirmed": State.CONFLICTED},
     State.REJECTED: {},
     State.CONFLICTED: {},
 }

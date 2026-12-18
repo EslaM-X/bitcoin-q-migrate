@@ -25,7 +25,7 @@ binding **including chain genesis hash** (rejects regtest→mainnet evidence
 replay), amount sanity, and no-secret-leakage. Each failure has a named code
 shared by wallets, auditors, and support desks.
 
-**QMR** — `QMRHash = SHA256("QMR1" ‖ CanonicalEncode(E))` over public
+**QMR** — `QMRHash = SHA256("QMR2" ‖ CanonicalEncode(E))` over public
 migration facts only (source outpoint, destination commitment, policy, algo
 version, txid, height, genesis). A hash is not a signature; ownership proof
 remains Bitcoin's spend rules. Off-chain and optional in v0.2 — no block
@@ -48,7 +48,7 @@ Two deliberate non-positions, stated up front:
 
 Artifacts: full paper (v0.2), prior-art elimination matrix with explicit
 falsification/merge conditions, threat model, specifications, a stdlib-only
-Python reference validator with a 23-case adversarial suite (destination
+Python reference validator with a 27-case adversarial suite (destination
 substitution, downgrade, cross-network replay, signer rollback, restored-
 device misuse, seed leakage…), deterministic test vectors, and the model
 checker. Prototype signatures are simulation MACs — labelled as such.

@@ -1,4 +1,4 @@
-# QMR — Quantum Migration Receipt format (v1)
+# QMR — Quantum Migration Receipt format (v2)
 
 A QMR is deterministic evidence *about* a migration, reconstructible from
 the migration transaction plus the owner's intent. **A QMR hash is not a
@@ -7,14 +7,14 @@ spend authorisation (MSE check 1). The QMR makes the migration auditable
 without trusting the wallet/coordinator that performed it.
 
 ```
-QMRHash = SHA256( "QMR1" ‖ CanonicalEncode(E) )
+QMRHash = SHA256( "QMR2" ‖ CanonicalEncode(E) )
 ```
 
 ## Fields (fixed order, TLV: 1-byte field id ‖ u16be length ‖ value)
 
 | id | field | type | notes |
 |---|---|---|---|
-| 0x01 | version | u8 (`1`) | format version |
+| 0x01 | version | u8 (`2`) | format version (v2 adds field 0x0B; v1 receipts superseded) |
 | 0x02 | genesis_hash | 32 B | chain binding; rejects cross-network replay |
 | 0x03 | source_txid | 32 B | internal byte order |
 | 0x04 | source_vout | u32be | |
@@ -24,6 +24,7 @@ QMRHash = SHA256( "QMR1" ‖ CanonicalEncode(E) )
 | 0x08 | algo_version | u16be | pinned parameter version |
 | 0x09 | txid | 32 B | migration transaction |
 | 0x0A | block_height | u32be | confirmation height |
+| 0x0B | confirm_block_hash | 32 B, internal byte order | block the wallet observed at confirmation; covered by QMRHash so an auditor can check that block is still on the active chain and contains the transaction (reorg handling; confirmation depth remains local policy) |
 
 `verification_result` is deliberately **not** inside the hash: it is a
 separate, optional attestation by an auditor over `(QMRHash, result,
@@ -31,7 +32,11 @@ auditor-id)`. Self-asserted results inside a hash of public facts would
 add no security and invite confusion.
 
 ## Encoding rules
-- Canonical: fields in id order, no optional fields in v1, no trailing bytes.
+- Canonical: fields in id order, no optional fields in v2, no trailing bytes.
+- Reorg rule: a receipt whose confirming block is orphaned is retained for
+  audit but its completion status is withdrawn (lifecycle → `UNKNOWN`, or
+  `CONFLICTED` if a competing spend confirms); re-confirmation requires
+  verification against the new block and a **fresh** receipt.
 - Integers fixed-width big-endian as tabled. Hashes in internal byte order.
 - Unknown field id ⇒ reject (fail closed), do not skip.
 

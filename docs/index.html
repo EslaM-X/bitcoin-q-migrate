@@ -39,7 +39,7 @@
   <h2>The three contributions</h2>
   <div class="grid">
     <div class="card"><strong>MSE-1 predicate</strong><p>Nine fail-closed checks with named error codes (<code>MSE-ERR-*</code>): destination-substitution, silent-downgrade, replay (including cross-network), stateful-signer rollback, and secret-leakage rejection.</p></div>
-    <div class="card"><strong>QMR receipt</strong><p><code>QMRHash = SHA256("QMR1" ‖ CanonicalEncode(E))</code>, bound to one chain's genesis hash. A hash is not a signature — ownership proof remains Bitcoin's spend rules.</p></div>
+    <div class="card"><strong>QMR receipt</strong><p><code>QMRHash = SHA256("QMR2" ‖ CanonicalEncode(E))</code>, bound to one chain's genesis hash. A hash is not a signature — ownership proof remains Bitcoin's spend rules.</p></div>
     <div class="card"><strong>Lifecycle</strong><p><code>DISCOVERED → … → RECONCILED</code> with <code>REJECTED</code>/<code>UNKNOWN</code>/<code>CONFLICTED</code> first-class. BROADCAST ≠ CONFIRMED ≠ VERIFIED. Invariants machine-checked (BFS over all paths).</p></div>
   </div>
 
@@ -53,7 +53,7 @@
   </ul>
 
   <h2>Verify it yourself</h2>
-  <div class="card"><code>python3 -m unittest test_qmigrate -v</code> <span class="muted">(23 adversarial tests, stdlib only)</span><br>
+  <div class="card"><code>python3 -m unittest test_qmigrate -v</code> <span class="muted">(27 adversarial tests, stdlib only)</span><br>
   <code>python3 formal-model/model_check.py</code> <span class="muted">(lifecycle invariants)</span></div>
   <p class="muted">Prototype signatures are clearly-labelled simulation stand-ins, not production cryptography.</p>
 

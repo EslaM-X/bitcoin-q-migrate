@@ -97,6 +97,14 @@ defence-in-depth: implementations MUST reject evidence containing
 seed/mnemonic/key material under any field name. **Publishing a seed or
 private key on-chain is never an MSE-1 migration mechanism.**
 
+## Reorg audit (post-confirmation)
+On-chain re-evaluation MUST check that the receipt's confirming block hash
+(QMR field 0x0B) is still on the active chain and contains the migration
+transaction. If it is orphaned: retain the receipt for audit, withdraw
+completion (`UNKNOWN`, or `CONFLICTED` if a competing spend confirms), and
+require fresh verification plus a fresh receipt upon re-confirmation.
+Confirmation depth is a local policy decision and is not encoded here.
+
 ## Output
 `MSEResult{passed, checks{}, errors[{code, check, detail}]}` — UIs must
 surface the code, not a bare success/failure, and must map failures to the

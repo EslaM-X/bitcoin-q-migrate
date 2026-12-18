@@ -25,14 +25,14 @@ algorithm registry, a stateful-signer interlock (counter rollback and
 restored-device fallback misuse — acute for SHRINCS-style schemes), replay
 binding to chain genesis, and a rule that evidence must never contain secret
 material. It is paired with an off-chain canonical receipt (QMR:
-SHA256("QMR1" || CanonicalEncode(E))) and a lifecycle state machine in which
+SHA256("QMR2" || CanonicalEncode(E))) and a lifecycle state machine in which
 UNKNOWN and CONFLICTED are first-class outcomes, because BROADCAST does not
 imply CONFIRMED and CONFIRMED does not imply VERIFIED.
 
 Reference materials (public repository, MIT code / CC BY 4.0 docs):
 - Paper: Q-Migrate v0.2
 - Prior-art elimination matrix, including explicit falsification conditions
-- threat model, specifications, Python reference validator, 23 adversarial
+- threat model, specifications, Python reference validator, 27 adversarial
   tests, deterministic vectors, BFS model-checker for lifecycle invariants
 
 My specific questions for the list:

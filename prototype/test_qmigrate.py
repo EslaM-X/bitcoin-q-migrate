@@ -155,28 +155,42 @@ class TestMSE(unittest.TestCase):
 class TestQMR(unittest.TestCase):
     def test_receipt_deterministic_and_verifies(self):
         it = intent()
-        rcpt = build_receipt(it, hashlib.sha256(b"mig-tx").digest(), 900_001)
-        again = build_receipt(it, hashlib.sha256(b"mig-tx").digest(), 900_001)
+        rcpt = build_receipt(it, hashlib.sha256(b"mig-tx").digest(), 900_001, hashlib.sha256(b"confirm-block-A").digest())
+        again = build_receipt(it, hashlib.sha256(b"mig-tx").digest(), 900_001, hashlib.sha256(b"confirm-block-A").digest())
         self.assertEqual(rcpt.qmr_hash(), again.qmr_hash())
         self.assertTrue(rcpt.verify(rcpt.qmr_hash()))
         self.assertEqual(len(rcpt.qmr_hash()), 32)
 
     def test_receipt_binds_destination_and_chain(self):
         it = intent()
-        rcpt = build_receipt(it, hashlib.sha256(b"mig-tx").digest(), 900_001)
+        rcpt = build_receipt(it, hashlib.sha256(b"mig-tx").digest(), 900_001, hashlib.sha256(b"confirm-block-A").digest())
         other = intent(replace(DST_PQ, amount_sats=98_000))
         self.assertNotEqual(rcpt.destination_commitment,
                             canonical_destination_commitment(other.destination))
         reg = replace(it, context=ChainContext("regtest", REGTEST, 10))
         self.assertNotEqual(
-            build_receipt(reg, hashlib.sha256(b"mig-tx").digest(), 11).qmr_hash(),
+            build_receipt(reg, hashlib.sha256(b"mig-tx").digest(), 11, hashlib.sha256(b"confirm-block-A").digest()).qmr_hash(),
             rcpt.qmr_hash())
 
     def test_receipt_tamper_detected(self):
         it = intent()
-        rcpt = build_receipt(it, hashlib.sha256(b"mig-tx").digest(), 900_001)
+        rcpt = build_receipt(it, hashlib.sha256(b"mig-tx").digest(), 900_001, hashlib.sha256(b"confirm-block-A").digest())
         tampered = replace(rcpt, block_height=900_002)
         self.assertFalse(tampered.verify(rcpt.qmr_hash()))
+
+    def test_receipt_binds_confirming_block(self):
+        """Reorg feedback (hunterinvariants): the observed confirming block
+        hash is covered by QMRHash, so an auditor can tell which block the
+        wallet saw and check whether it is still on the active chain."""
+        it = intent()
+        a = build_receipt(it, hashlib.sha256(b"mig-tx").digest(), 900_001,
+                          hashlib.sha256(b"confirm-block-A").digest())
+        b = build_receipt(it, hashlib.sha256(b"mig-tx").digest(), 900_001,
+                          hashlib.sha256(b"confirm-block-B").digest())
+        self.assertNotEqual(a.qmr_hash(), b.qmr_hash())  # same height, different block
+        tampered = replace(a, confirm_block_hash=hashlib.sha256(b"confirm-block-B").digest())
+        self.assertFalse(tampered.verify(a.qmr_hash()))
+        self.assertEqual(a.version, 2)
 
 
 class TestLifecycle(unittest.TestCase):
@@ -209,6 +223,38 @@ class TestLifecycle(unittest.TestCase):
         sm.fire("competing_spend")
         self.assertEqual(sm.state, State.CONFLICTED)
         self.assertFalse(sm.can("confirm"))
+
+    def _reconciled(self):
+        sm = StateMachine()
+        for ev in ["prepare", "authorize_ok", "broadcast", "confirmed",
+                   "verify_ok", "reconcile_ok"]:
+            sm.fire(ev)
+        assert sm.state is State.RECONCILED
+        return sm
+
+    def test_reorg_after_reconciled_withdraws_to_unknown_and_reconciles_again(self):
+        """hunterinvariants' case: block A confirms, wallet RECONCILED, then
+        a reorg replaces A with B (no tx). Completion must be withdrawn to
+        UNKNOWN, and later re-confirmation must re-verify/re-reconcile."""
+        sm = self._reconciled()
+        sm.fire("reorg_orphaned")
+        self.assertEqual(sm.state, State.UNKNOWN)
+        sm.fire("confirmed"); sm.fire("verify_ok"); sm.fire("reconcile_ok")
+        self.assertEqual(sm.state, State.RECONCILED)
+
+    def test_reorg_competing_spend_conflicts_from_verified(self):
+        sm = StateMachine()
+        for ev in ["prepare", "authorize_ok", "broadcast", "confirmed", "verify_ok"]:
+            sm.fire(ev)
+        sm.fire("reorg_competing_confirmed")
+        self.assertEqual(sm.state, State.CONFLICTED)
+
+    def test_reorg_from_confirmed_goes_unknown(self):
+        sm = StateMachine()
+        for ev in ["prepare", "authorize_ok", "broadcast", "confirmed"]:
+            sm.fire(ev)
+        sm.fire("reorg_orphaned")
+        self.assertEqual(sm.state, State.UNKNOWN)
 
 
 if __name__ == "__main__":

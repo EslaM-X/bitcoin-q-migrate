@@ -64,7 +64,7 @@ not rhetoric (see [`paper/Q-MIGRATE_v0.2.md` §13](paper/Q-MIGRATE_v0.2.md)).
 
 2. **QMR — Quantum Migration Receipt** (`specification/qmr-format.md`)
    A canonical, domain-separated evidence record:
-   `QMRHash = SHA256("QMR1" ‖ CanonicalEncode(E))`. The receipt *is not* a
+   `QMRHash = SHA256("QMR2" ‖ CanonicalEncode(E))`. The receipt *is not* a
    signature and proves nothing by itself — ownership proof remains Bitcoin's
    spend rules. In v0.2 the QMR is optional and off-chain; no block space is
    requested for it.

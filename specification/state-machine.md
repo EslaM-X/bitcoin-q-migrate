@@ -20,20 +20,33 @@ DISCOVERED ──prepare──▶ PREPARED ──authorize_ok──▶ AUTHORIZE
 | `BROADCAST` | Tx sent to network | Claim success; delete old keys; rotate backups; reuse signer state |
 | `CONFIRMED` | Included in a block | Claim the *new* wallet is safe (destination possession unproven) |
 | `VERIFIED` | Independent re-check: MSE-1 on-chain incl. genesis binding; destination key possession demonstrated locally | Skip reconciliation |
-| `RECONCILED` | Expected vs actual UTXO set match; old-key retirement decision explicit | — (terminal success) |
+| `RECONCILED` | Expected vs actual UTXO set match. **Not terminal:** a reorg can withdraw completion (see below). Old-key retirement is a separate explicit recovery-policy decision, never implied by this state | Discard the last source-key recovery path (on `RECONCILED` alone) |
 | `REJECTED` | Invalid signature / destination mismatch / policy violation (terminal) | Retry silently with altered intent |
 | `UNKNOWN` | Outcome unobservable (timeout, verify failure, reconcile mismatch) | Assume failure *or* success; may re-observe → `CONFIRMED`/`CONFLICTED` |
 | `CONFLICTED` | Competing spend of source observed (terminal) | — |
 
 Events: `prepare`, `authorize_ok`, `broadcast`, `confirmed`, `verify_ok`,
 `reconcile_ok`, `invalid_signature`, `unconfirmed_timeout`,
-`verify_failed_unknown`, `reconcile_mismatch`, `competing_spend`, `still_unknown`.
+`verify_failed_unknown`, `reconcile_mismatch`, `competing_spend`, `still_unknown`,
+`reorg_orphaned`, `reorg_competing_confirmed`.
+
+Reorg handling (added after mailing-list feedback, Dec 2026): from
+`CONFIRMED`, `VERIFIED`, and `RECONCILED`, `reorg_orphaned` (the observed
+confirming block is no longer on the active chain and contains neither the
+migration nor a competing spend) transitions to `UNKNOWN`;
+`reorg_competing_confirmed` transitions to `CONFLICTED`. The orphaned
+receipt is retained for audit; completion is withdrawn. If the transaction
+confirms again (including in a replacement block), the wallet re-runs
+verification and reconciliation and issues a **fresh** receipt bound to the
+new confirming block hash (QMR field 0x0B). Confirmation-depth requirements
+remain a local wallet policy decision.
 
 Invariants (machine-checked in `formal-model/model_check.py`):
 1. `RECONCILED` reachable only via `VERIFIED`; `VERIFIED` only via `CONFIRMED`.
 2. No path skips confirmation: `BROADCAST ≠ CONFIRMED ≠ VERIFIED ≠ RECONCILED`.
 3. `UNKNOWN` is non-terminal and reachable wherever observation can fail.
-4. `REJECTED`, `CONFLICTED`, `RECONCILED` are terminal.
+4. `REJECTED` and `CONFLICTED` are terminal. `RECONCILED` is **not**
+   terminal: it can exit via reorg events and be reached again afterwards.
 
 Fee-bumping/RBF of the migration tx itself is a *new* `AUTHORIZED` intent
 (same destination commitment; amount/fee may change only within MSE check 8),

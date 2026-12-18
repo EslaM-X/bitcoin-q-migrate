@@ -11,7 +11,7 @@ lifecycle state machine.
 
 - No consensus change; no algorithm or output type is selected.
 - Companion research repository (paper v0.2, prior-art elimination, Python
-  reference validator, 23 adversarial tests, deterministic vectors, BFS
+  reference validator, 27 adversarial tests, deterministic vectors, BFS
   model-checker): https://github.com/EslaM-X/bitcoin-q-migrate
 - Preceded by mailing-list discussion: [THREAD URL, date]
 - Discussed on Delving Bitcoin: [URL]

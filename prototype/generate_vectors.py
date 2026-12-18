@@ -27,7 +27,7 @@ def main() -> None:
         classical_secret=b"sim-classical", pq_secret=b"sim-pq",
     )
     result = MSEValidator().evaluate(it, make_authorizations(it))
-    rcpt = build_receipt(it, hashlib.sha256(b"qmigrate-vector-migtx").digest(), 900_001)
+    rcpt = build_receipt(it, hashlib.sha256(b"qmigrate-vector-migtx").digest(), 900_001, hashlib.sha256(b"qmigrate-vector-confirm-block").digest())
     vectors = {
         "description": ("Deterministic Q-Migrate test vectors. Toy MAC "
                         "signatures are simulation stand-ins, NOT production "
@@ -49,6 +49,7 @@ def main() -> None:
             "network": "mainnet",
             "genesis_hash": ctx.genesis_hash.hex(),
             "block_height": rcpt.block_height,
+            "confirming_block_hash": rcpt.confirm_block_hash.hex(),
         },
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)

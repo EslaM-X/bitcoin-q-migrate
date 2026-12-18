@@ -13,6 +13,10 @@ Keywords MUST/MUST NOT/SHOULD follow RFC 2119 usage.
   monotonic state.
 - MUST NOT delete source keys, rotate seeds, or report "migrated" before
   `RECONCILED`.
+- MUST NOT discard the last way to recover source keys on the basis of
+  `RECONCILED` alone: retirement requires an explicit recovery-policy
+  decision together with the wallet's local confirmation-depth policy,
+  because a reorg can resurrect the source output after reconciliation.
 - MUST include seeds/keys/xpubs/entropy in no evidence, log, receipt, or
   analytics payload. Logs are evidence too.
 - SHOULD support watch-only verification (QMR + chain data, no keys) for

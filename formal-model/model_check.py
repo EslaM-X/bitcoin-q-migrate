@@ -6,9 +6,14 @@ Invariants checked over ALL reachable states:
   I3  No path reaches RECONCILED that skips CONFIRMED  (BROADCAST != CONFIRMED).
   I4  UNKNOWN is reachable from BROADCAST (unconfirmed timeout) and is
       non-terminal: CONFIRMED remains reachable from UNKNOWN.
-  I5  REJECTED / CONFLICTED / RECONCILED are terminal (no outgoing events).
+  I5  REJECTED / CONFLICTED are terminal (no outgoing events). RECONCILED
+      is deliberately NOT terminal: a reorg can withdraw completion.
   I6  Every non-terminal state can reach a terminal-or-UNKNOWN outcome
       (no dead-locked trapped states other than by design).
+  I7  Reorg handling: CONFIRMED, VERIFIED and RECONCILED all expose
+      "reorg_orphaned" (-> UNKNOWN) and "reorg_competing_confirmed"
+      (-> CONFLICTED), and RECONCILED is reachable again after a reorg
+      (re-verify + re-reconcile with a fresh receipt).
 
 Run: python3 formal-model/model_check.py   (exit 0 = all invariants hold)
 """
@@ -54,9 +59,20 @@ def main() -> int:
                for s, p in paths if s is State.CONFIRMED):
         failures.append("I4: CONFIRMED unreachable from UNKNOWN")
 
-    for terminal in (State.REJECTED, State.CONFLICTED, State.RECONCILED):
+    for terminal in (State.REJECTED, State.CONFLICTED):
         if TRANSITIONS[terminal]:
             failures.append(f"I5: {terminal.value} is not terminal")
+
+    for st in (State.CONFIRMED, State.VERIFIED, State.RECONCILED):
+        if TRANSITIONS[st].get("reorg_orphaned") is not State.UNKNOWN:
+            failures.append(f"I7: {st.value} lacks reorg_orphaned -> UNKNOWN")
+        if TRANSITIONS[st].get("reorg_competing_confirmed") is not State.CONFLICTED:
+            failures.append(f"I7: {st.value} lacks reorg_competing_confirmed -> CONFLICTED")
+    def _after_reorg(p):
+        return ("reorg_orphaned" in p and p[-1] == "reconcile_ok"
+                and p.index("reorg_orphaned") < len(p) - 1)
+    if not any(_after_reorg(p) for p in rec_paths):
+        failures.append("I7: RECONCILED unreachable again after a reorg")
 
     reachable_states = {s for s, _ in paths}
     all_states = set(State)
