@@ -28,13 +28,16 @@ DISCOVERED ──prepare──▶ PREPARED ──authorize_ok──▶ AUTHORIZE
 Events: `prepare`, `authorize_ok`, `broadcast`, `confirmed`, `verify_ok`,
 `reconcile_ok`, `invalid_signature`, `unconfirmed_timeout`,
 `verify_failed_unknown`, `reconcile_mismatch`, `competing_spend`, `still_unknown`,
-`reorg_orphaned`, `reorg_competing_confirmed`.
+`reorg_orphaned`, `reorg_competing_confirmed`, `reorg_replaced_with_tx`.
 
 Reorg handling (added after mailing-list feedback, Dec 2026): from
 `CONFIRMED`, `VERIFIED`, and `RECONCILED`, `reorg_orphaned` (the observed
 confirming block is no longer on the active chain and contains neither the
 migration nor a competing spend) transitions to `UNKNOWN`;
-`reorg_competing_confirmed` transitions to `CONFLICTED`. The orphaned
+`reorg_competing_confirmed` transitions to `CONFLICTED`;
+`reorg_replaced_with_tx` (the replacement block at the same height **does**
+contain the migration, but the old receipt is stale because field 0x0B
+changed) transitions to `UNKNOWN` for fresh verification. The orphaned
 receipt is retained for audit; completion is withdrawn. If the transaction
 confirms again (including in a replacement block), the wallet re-runs
 verification and reconciliation and issues a **fresh** receipt bound to the

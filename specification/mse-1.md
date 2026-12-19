@@ -49,14 +49,18 @@ Any mismatch — including amount or policy substitution — is `BIND-01`.
 | From \\ To | CLASSICAL_ONLY | HYBRID_AND | PQ_ONLY |
 |---|---|---|---|
 | CLASSICAL_ONLY | allowed | allowed | allowed |
-| HYBRID_AND | **forbidden** | allowed | allowed |
+| HYBRID_AND | **forbidden** | allowed | **not monotonic** (explicit policy change only) |
 | PQ_ONLY | **forbidden** | **forbidden** | allowed |
 
 Rationale: under a quantum attacker, HYBRID_AND's security equals its PQ
 component; under a classical attacker it adds defence-in-depth at the cost
-of a second key that must survive. The lattice therefore treats PQ-only as
-terminal. Moving HYBRID_AND → PQ_ONLY drops the classical co-requirement
-and is allowed only as an explicit owner action recorded in the intent.
+of a second key that must survive. HYBRID_AND → PQ_ONLY is therefore **not**
+a monotonic transition: if the PQ scheme fails while the classical scheme
+still holds, HYBRID_AND still requires a valid classical signature and
+PQ_ONLY drops that protection. It is permitted only as an **explicit policy
+change** — an explicit owner action recorded in the intent together with a
+stated threat model (`MSE-ERR-POL-03` otherwise) — never as a silent
+monotonic step. PQ_ONLY remains terminal for monotonic moves.
 
 ## 5. Algorithm registry (initial, review-required)
 
@@ -72,9 +76,23 @@ update. Parameter sets are pinned by `algo_version`.
 For stateful schemes the signer MUST attest, per signature:
 `counter` (value consumed), `last_seen_counter` (durable high-water mark),
 `budget`, `device_restored` (seed loaded into a new device), `path`
-(`compact`|`fallback`). MSE-1 requires:
-`counter > last_seen_counter`, `counter < budget`, and
-`device_restored ⇒ path == fallback`.
+(`compact`|`fallback`), `reserved_before_release` (counter durably reserved
+**before** the signature is released), and `sibling_restored` (a second
+device restored/cloned from the same backup may exist). MSE-1 requires:
+`counter > last_seen_counter`, `counter < budget`,
+`device_restored ⇒ path == fallback`,
+`path == compact ⇒ reserved_before_release` (`MSE-ERR-STF-04`: power loss
+between reservation and release merely burns a counter value — safe;
+releasing without durable reservation is not), and
+`path == compact ⇒ ¬sibling_restored` (`MSE-ERR-STF-05`: when a restored or
+cloned sibling cannot be ruled out, uniqueness is unestablished and the
+stateless fallback MUST be used). Whenever any guarantee is missing, the
+fallback path is mandatory. A coordinator that needs evidence can verify
+the attested fields (device identity/number, counter monotonicity per
+device, restored/sibling flags, path) signature-by-signature;
+**device attestation alone does not establish that two restored devices
+cannot reuse signer state** and MUST NOT be treated as a substitute for
+the fallback rule.
 Rationale: backup/restore rollback is the known catastrophic misuse mode
 of stateful hash-based signing (see SHRINCS design notes). Stateless
 schemes skip this check. Software wallets unable to guarantee durable

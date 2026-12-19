@@ -40,11 +40,21 @@ POLICY_PQ = "PQ_ONLY"
 POLICY_RANK = {POLICY_CLASSICAL: 0, POLICY_HYBRID: 1, POLICY_PQ: 2}
 ALLOWED_TRANSITIONS = {
     POLICY_CLASSICAL: {POLICY_CLASSICAL, POLICY_HYBRID, POLICY_PQ},
-    POLICY_HYBRID: {POLICY_HYBRID, POLICY_PQ},
+    # HYBRID_AND -> PQ_ONLY is NOT a monotonic transition (see MSE-1 sec.4):
+    # if the PQ scheme fails while the classical scheme holds, HYBRID_AND
+    # still requires the classical signature; PQ_ONLY drops that protection.
+    # It is allowed only as an explicit policy change (intent flag + stated
+    # threat model), enforced in MSEValidator check 3.
+    POLICY_HYBRID: {POLICY_HYBRID},
     POLICY_PQ: {POLICY_PQ},
 }
 
-MAINNET_GENESIS = "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
+# Byte-order rule (mailing-list feedback, Dec 2026): ALL 32-byte QMR hash
+# fields (0x02 genesis, 0x03 source txid, 0x09 txid, 0x0B confirming block)
+# use INTERNAL byte order (serialized header order). RPC display hex from
+# getblockhash / getrawtransaction must be REVERSED byte-wise before use.
+MAINNET_GENESIS_DISPLAY = "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
+MAINNET_GENESIS = bytes.fromhex(MAINNET_GENESIS_DISPLAY)[::-1].hex()  # internal order
 REGTEST_GENESIS = hashlib.sha256(b"qmigrate-sim-regtest-genesis").hexdigest()
 
 FORBIDDEN_EVIDENCE_KEYS = {
@@ -107,6 +117,8 @@ class StatefulSignerState:
     budget: int = 1 << 32            # max signatures for this key
     device_restored: bool = False    # seed loaded into a NEW device
     path: str = "compact"            # "compact" (stateful) | "fallback" (stateless)
+    reserved_before_release: bool = True  # counter durably reserved BEFORE signature release
+    sibling_restored: bool = False   # a second device restored/cloned from same backup may exist
 
 
 @dataclass
@@ -121,6 +133,10 @@ class MigrationIntent:
     pq_secret: bytes = field(repr=False, default=b"")
     signer_state: StatefulSignerState | None = None
     evidence_extra: dict = field(default_factory=dict)  # must never hold secrets
+    # HYBRID_AND -> PQ_ONLY only (mailing-list feedback): explicit owner
+    # action under a stated threat model; NOT a monotonic transition.
+    explicit_policy_change: bool = False
+    policy_change_threat_model: str = ""
 
 
 def canonical_destination_commitment(dest: Destination) -> bytes:
@@ -224,10 +240,22 @@ class MSEValidator:
                  "signed destination differs from intended destination "
                  "(destination substitution)")
 
-        # 3. Policy monotonicity: no silent downgrade.
+        # 3. Policy monotonicity: no silent downgrade. HYBRID_AND -> PQ_ONLY
+        # is NOT monotonic (PQ_ONLY drops the classical co-requirement that
+        # still protects if the PQ scheme fails); it is an explicit policy
+        # change requiring an explicit owner action + stated threat model.
         mono_ok = dst.policy in ALLOWED_TRANSITIONS.get(src.policy, set())
-        res.checks["policy_monotonicity"] = mono_ok
-        if not mono_ok:
+        explicit_case = (src.policy == POLICY_HYBRID and dst.policy == POLICY_PQ)
+        explicit_ok = bool(intent.explicit_policy_change
+                           and intent.policy_change_threat_model.strip())
+        res.checks["explicit_policy_change"] = explicit_ok if explicit_case else True
+        res.checks["policy_monotonicity"] = mono_ok or (explicit_case and explicit_ok)
+        if explicit_case and not explicit_ok:
+            fail("policy_monotonicity", "MSE-ERR-POL-03",
+                 "HYBRID_AND -> PQ_ONLY is an explicit policy change, not a "
+                 "monotonic transition: requires explicit owner action and a "
+                 "stated threat model")
+        elif not mono_ok and not explicit_case:
             fail("policy_monotonicity", "MSE-ERR-POL-01",
                  f"forbidden downgrade {src.policy} -> {dst.policy}")
 
@@ -276,6 +304,18 @@ class MSEValidator:
                 fail("stateful_signer", "MSE-ERR-STF-03",
                      "restored device must use the stateless fallback path, "
                      "never the compact stateful path")
+            elif st.path == "compact" and not st.reserved_before_release:
+                sf_ok = False
+                fail("stateful_signer", "MSE-ERR-STF-04",
+                     "counter must be durably reserved BEFORE signature "
+                     "release; if durability across power loss is uncertain, "
+                     "use the stateless fallback path")
+            elif st.path == "compact" and st.sibling_restored:
+                sf_ok = False
+                fail("stateful_signer", "MSE-ERR-STF-05",
+                     "a sibling device restored/cloned from the same backup "
+                     "may reuse signer state; compact path unsafe without "
+                     "proof of uniqueness - use the stateless fallback path")
         res.checks["stateful_signer"] = sf_ok
 
         # 7. Replay / context: single-use intent, right chain, not expired.
@@ -356,6 +396,8 @@ class QMRReceipt:
         return _sha(b"QMR2" + self.canonical_encode())
 
     def verify(self, expected_hash: bytes) -> bool:
+        if self.version != 2:  # reject v1 (QMR1 domain) and any other version
+            return False
         return _hmac.compare_digest(self.qmr_hash(), expected_hash)
 
 
@@ -403,10 +445,12 @@ TRANSITIONS: dict[State, dict[str, State]] = {
     State.CONFIRMED: {"verify_ok": State.VERIFIED, "competing_spend": State.CONFLICTED,
                       "verify_failed_unknown": State.UNKNOWN,
                       "reorg_orphaned": State.UNKNOWN,
-                      "reorg_competing_confirmed": State.CONFLICTED},
+                      "reorg_competing_confirmed": State.CONFLICTED,
+                      "reorg_replaced_with_tx": State.UNKNOWN},
     State.VERIFIED: {"reconcile_ok": State.RECONCILED, "reconcile_mismatch": State.UNKNOWN,
                      "reorg_orphaned": State.UNKNOWN,
-                     "reorg_competing_confirmed": State.CONFLICTED},
+                     "reorg_competing_confirmed": State.CONFLICTED,
+                     "reorg_replaced_with_tx": State.UNKNOWN},
     State.UNKNOWN: {"confirmed": State.CONFIRMED, "still_unknown": State.UNKNOWN,
                     "competing_spend": State.CONFLICTED},
     # RECONCILED is NOT terminal: a reorg can orphan the confirming block.
@@ -414,8 +458,13 @@ TRANSITIONS: dict[State, dict[str, State]] = {
     # (or CONFLICTED if a competing spend is confirmed), and re-confirmation
     # requires fresh verification and a fresh receipt. Key retirement is a
     # separate explicit recovery-policy decision, never implied by RECONCILED.
+    # reorg_replaced_with_tx: replacement block at the same height DOES
+    # contain the migration tx, but the A-receipt is stale (0x0B changed):
+    # withdraw to UNKNOWN and re-verify/re-reconcile with a fresh receipt
+    # bound to the new confirming block.
     State.RECONCILED: {"reorg_orphaned": State.UNKNOWN,
-                       "reorg_competing_confirmed": State.CONFLICTED},
+                       "reorg_competing_confirmed": State.CONFLICTED,
+                       "reorg_replaced_with_tx": State.UNKNOWN},
     State.REJECTED: {},
     State.CONFLICTED: {},
 }

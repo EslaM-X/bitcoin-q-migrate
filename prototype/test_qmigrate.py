@@ -8,7 +8,7 @@ import unittest
 from dataclasses import replace
 
 from qmigrate.mse import (
-    MAINNET_GENESIS, POLICY_CLASSICAL, POLICY_HYBRID, POLICY_PQ,
+    MAINNET_GENESIS, MAINNET_GENESIS_DISPLAY, POLICY_CLASSICAL, POLICY_HYBRID, POLICY_PQ,
     ChainContext, Destination, MigrationIntent, MSEValidator, SourceUTXO,
     StatefulSignerState, State, StateMachine, build_receipt,
     canonical_destination_commitment, make_authorizations,
@@ -133,6 +133,42 @@ class TestMSE(unittest.TestCase):
         r2 = MSEValidator().evaluate(ok, make_authorizations(ok))
         self.assertTrue(r2.passed, r2.errors)
 
+    def test_hybrid_to_pq_is_explicit_policy_change_not_monotonic(self):
+        """hunterinvariants Q2: HYBRID_AND -> PQ_ONLY drops the classical
+        co-requirement (protection if the PQ scheme fails), so it is an
+        explicit policy change under a stated threat model - not monotonic."""
+        src_hy = replace(SRC, policy=POLICY_HYBRID)
+        plain = intent(DST_PQ, b"\x10" * 32, src=src_hy)
+        r = MSEValidator().evaluate(plain, make_authorizations(plain))
+        self.assertIn("MSE-ERR-POL-03", r.codes())
+        flag_only = replace(plain, intent_id=b"\x11" * 32, explicit_policy_change=True)
+        r2 = MSEValidator().evaluate(flag_only, make_authorizations(flag_only))
+        self.assertIn("MSE-ERR-POL-03", r2.codes())  # threat model still required
+        explicit = replace(plain, intent_id=b"\x12" * 32, explicit_policy_change=True,
+                           policy_change_threat_model="PQ scheme trusted; classical co-requirement intentionally dropped")
+        r3 = MSEValidator().evaluate(explicit, make_authorizations(explicit))
+        self.assertTrue(r3.passed, r3.errors)
+
+    def test_stateful_reservation_before_release_required(self):
+        """Power-loss case (hunterinvariants Q3): the counter must be
+        durably reserved BEFORE the signature is released."""
+        st = replace(sf(counter=3, last=2), reserved_before_release=False)
+        bad = intent(DST_HY, b"\x13" * 32, signer_state=st)
+        r = MSEValidator().evaluate(bad, make_authorizations(bad))
+        self.assertIn("MSE-ERR-STF-04", r.codes())
+
+    def test_stateful_sibling_restored_device_must_fallback(self):
+        """Two devices restored from the same backup (hunterinvariants Q3):
+        uniqueness cannot be established, so compact path is unsafe."""
+        st = replace(sf(counter=3, last=2), sibling_restored=True)
+        bad = intent(DST_HY, b"\x14" * 32, signer_state=st)
+        r = MSEValidator().evaluate(bad, make_authorizations(bad))
+        self.assertIn("MSE-ERR-STF-05", r.codes())
+        ok_st = replace(sf(counter=3, last=2, path="fallback"), sibling_restored=True)
+        ok = intent(DST_HY, b"\x15" * 32, signer_state=ok_st)
+        r2 = MSEValidator().evaluate(ok, make_authorizations(ok))
+        self.assertTrue(r2.passed, r2.errors)
+
     def test_secret_in_evidence_rejected(self):
         """MSE forbids seed/key material in receipts — by construction."""
         it = intent(iid=b"\x0d" * 32, evidence={"seed_phrase": "abandon ..."})
@@ -177,6 +213,24 @@ class TestQMR(unittest.TestCase):
         rcpt = build_receipt(it, hashlib.sha256(b"mig-tx").digest(), 900_001, hashlib.sha256(b"confirm-block-A").digest())
         tampered = replace(rcpt, block_height=900_002)
         self.assertFalse(tampered.verify(rcpt.qmr_hash()))
+
+    def test_genesis_hash_internal_byte_order(self):
+        """All QMR hash fields use INTERNAL byte order; RPC display hex
+        (getblockhash) must be reversed byte-wise (hunterinvariants)."""
+        self.assertEqual(bytes.fromhex(MAINNET_GENESIS),
+                         bytes.fromhex(MAINNET_GENESIS_DISPLAY)[::-1])
+        self.assertNotEqual(MAINNET_GENESIS, MAINNET_GENESIS_DISPLAY)
+
+    def test_receipt_rejects_v1(self):
+        """A verifier must reject any version other than 2: a QMR1-domain
+        hash must not verify a v2 receipt (hunterinvariants)."""
+        it = intent()
+        rcpt = build_receipt(it, hashlib.sha256(b"mig-tx").digest(), 900_001,
+                             hashlib.sha256(b"confirm-block-A").digest())
+        v1_hash = hashlib.sha256(b"QMR1" + rcpt.canonical_encode()).digest()
+        self.assertFalse(rcpt.verify(v1_hash))
+        self.assertFalse(replace(rcpt, version=1).verify(rcpt.qmr_hash()))
+        self.assertTrue(rcpt.verify(rcpt.qmr_hash()))
 
     def test_receipt_binds_confirming_block(self):
         """Reorg feedback (hunterinvariants): the observed confirming block
@@ -248,6 +302,16 @@ class TestLifecycle(unittest.TestCase):
             sm.fire(ev)
         sm.fire("reorg_competing_confirmed")
         self.assertEqual(sm.state, State.CONFLICTED)
+
+    def test_reorg_replaced_with_tx_then_rereconciles(self):
+        """Replacement block B at the same height DOES contain the migration:
+        the A-receipt is stale (0x0B changed), so withdraw to UNKNOWN and
+        re-verify/re-reconcile with a fresh receipt bound to B."""
+        sm = self._reconciled()
+        sm.fire("reorg_replaced_with_tx")
+        self.assertEqual(sm.state, State.UNKNOWN)
+        sm.fire("confirmed"); sm.fire("verify_ok"); sm.fire("reconcile_ok")
+        self.assertEqual(sm.state, State.RECONCILED)
 
     def test_reorg_from_confirmed_goes_unknown(self):
         sm = StateMachine()

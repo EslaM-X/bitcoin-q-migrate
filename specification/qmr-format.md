@@ -31,6 +31,23 @@ separate, optional attestation by an auditor over `(QMRHash, result,
 auditor-id)`. Self-asserted results inside a hash of public facts would
 add no security and invite confusion.
 
+## Byte order and binding
+
+- **Byte order (all hash fields):** fields 0x02 (genesis), 0x03 (source
+  txid), 0x09 (txid) and 0x0B (confirming block) are **internal byte
+  order** — the serialized header order. RPC display hex returned by
+  `getblockhash` / `getrawtransaction` is the reverse and MUST be reversed
+  byte-wise before encoding or verification. Test vectors store internal
+  order and list the RPC display form alongside for cross-checking.
+- **Binding:** field 0x0B MUST be the hash of the block at height 0x0A on
+  the chain the wallet observed, and that block MUST contain transaction
+  0x09. Height alone is insufficient (a reorg can keep the height and
+  change the block). An auditor MUST check both active-chain membership
+  of 0x0B and inclusion of 0x09 in it.
+- **Version:** a verifier MUST reject any receipt whose version field is
+  not `2` (a hash computed under the v1 `QMR1` domain never verifies a
+  v2 receipt).
+
 ## Encoding rules
 - Canonical: fields in id order, no optional fields in v2, no trailing bytes.
 - Reorg rule: a receipt whose confirming block is orphaned is retained for

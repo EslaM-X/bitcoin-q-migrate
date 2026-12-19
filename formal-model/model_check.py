@@ -11,9 +11,11 @@ Invariants checked over ALL reachable states:
   I6  Every non-terminal state can reach a terminal-or-UNKNOWN outcome
       (no dead-locked trapped states other than by design).
   I7  Reorg handling: CONFIRMED, VERIFIED and RECONCILED all expose
-      "reorg_orphaned" (-> UNKNOWN) and "reorg_competing_confirmed"
-      (-> CONFLICTED), and RECONCILED is reachable again after a reorg
-      (re-verify + re-reconcile with a fresh receipt).
+      "reorg_orphaned" (-> UNKNOWN), "reorg_competing_confirmed"
+      (-> CONFLICTED) and "reorg_replaced_with_tx" (-> UNKNOWN; replacement
+      block contains the tx but the old receipt is stale), and RECONCILED
+      is reachable again after any reorg (re-verify + re-reconcile with a
+      fresh receipt bound to the new confirming block).
 
 Run: python3 formal-model/model_check.py   (exit 0 = all invariants hold)
 """
@@ -68,6 +70,8 @@ def main() -> int:
             failures.append(f"I7: {st.value} lacks reorg_orphaned -> UNKNOWN")
         if TRANSITIONS[st].get("reorg_competing_confirmed") is not State.CONFLICTED:
             failures.append(f"I7: {st.value} lacks reorg_competing_confirmed -> CONFLICTED")
+        if TRANSITIONS[st].get("reorg_replaced_with_tx") is not State.UNKNOWN:
+            failures.append(f"I7: {st.value} lacks reorg_replaced_with_tx -> UNKNOWN")
     def _after_reorg(p):
         return ("reorg_orphaned" in p and p[-1] == "reconcile_ok"
                 and p.index("reorg_orphaned") < len(p) - 1)

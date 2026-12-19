@@ -143,3 +143,26 @@ implementation. Q-Migrate verdict: complementary wallet plumbing for a
 threshold classical scheme; relevant precedent that PSBT field standards
 move through the same list-first process MSE-1 follows. No overlap with
 MSE-1's post-quantum migration checks.
+
+## 12. Mailing-list review by hunterinvariants (Dec 2026)
+Thread: https://groups.google.com/g/bitcoindev/c/02OdmVVBJxA
+- Q1 (novelty): BIP 174/370 cover parts of the PSBT workflow (BIP 174 leaves
+  display of addresses/amounts/fees optional); BIP 361 covers legacy sunset
+  and rescue spends; BIP 362 covers exposure classification with migration
+  advice in its Appendix A. Reviewer found no equivalent migration
+  predicate + receipt + lifecycle with shared conformance vectors —
+  MSE-1's claimed gap survives this check.
+- Q2 (lattice): HYBRID_AND -> PQ_ONLY removed from the monotonic table;
+  now specified as an explicit policy change under a stated threat model
+  (MSE-ERR-POL-03). Implemented with tests.
+- Q3 (stateful signer): added reserve-before-release (STF-04, power-loss
+  case) and sibling-restored-device (STF-05) rules with tests; coordinator-
+  verifiable evidence specified, with the caveat that device attestation
+  alone cannot establish cross-device state uniqueness.
+- Q4 (form): keep independent draft/vectors for now; reviewer would support
+  an Applications-layer Specification BIP once a second wallet/auditor
+  implements and matches vectors (Informational if it remains guidance).
+- Reorg lifecycle + QMR confirming-block hash (0x0B, "QMR2" domain)
+  implemented and reviewer-verified against test vectors at f82b550;
+  follow-up gaps (byte order, 0x0B binding statement, replaced-with-tx
+  reorg event, paper Sec.8 wording) addressed in the subsequent commit.

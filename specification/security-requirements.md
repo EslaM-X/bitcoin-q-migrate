@@ -10,7 +10,12 @@ Keywords MUST/MUST NOT/SHOULD follow RFC 2119 usage.
   implementation's responsibility; MSE-1 cannot fix a lying screen).
 - MUST persist consumed intent IDs and stateful-signer high-water marks
   durably; MUST NOT offer compact stateful signing paths without durable
-  monotonic state.
+  monotonic state. The counter MUST be reserved durably before any
+  signature is released; restored/cloned-sibling uncertainty forces the
+  stateless fallback. Coordinators MAY verify per-signature signer
+  attestations (device identity, counter monotonicity, restored/sibling
+  flags, path); device attestation alone MUST NOT be treated as proof
+  that two restored devices cannot reuse signer state.
 - MUST NOT delete source keys, rotate seeds, or report "migrated" before
   `RECONCILED`.
 - MUST NOT discard the last way to recover source keys on the basis of

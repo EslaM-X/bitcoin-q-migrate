@@ -27,7 +27,7 @@ policy-neutral toward the contested legacy-coin questions (voluntary
 migration, throttling, sunset-with-rescue, permanent legacy access) and
 composes with BIP-360 (P2MR), BIP-361, Hourglass, SHRINCS/OP_CHECKSHRINCS,
 BitMEX rescue research, and PACTs rather than competing with them. A runnable
-reference validator, 27 adversarial tests, deterministic test vectors, and a
+reference validator, 33 adversarial tests, deterministic test vectors, and a
 model-checked lifecycle accompany this paper. Central proposition: *a
 cryptographic upgrade must protect not only the ability to spend Bitcoin, but
 the continuity and verifiability of ownership throughout the transition.*
@@ -171,20 +171,27 @@ under any of its outcomes.
 `DISCOVERED → PREPARED → AUTHORIZED → BROADCAST → CONFIRMED → VERIFIED →
 RECONCILED`, plus `REJECTED`, `UNKNOWN`, `CONFLICTED` (`specification/
 state-machine.md`). Core rule: **BROADCAST ≠ CONFIRMED ≠ VERIFIED ≠
-RECONCILED.** Old keys are retired and users are told "migrated" only at
-`RECONCILED`. All 10 states and the confirmation/verification ordering
-invariants are BFS-model-checked (`formal-model/`: 1,854 paths explored,
-all invariants hold).
+RECONCILED.** Users are told "migrated" only at `RECONCILED`, and even
+then `RECONCILED` is not terminal: a reorg can withdraw completion.
+Old-key retirement is a separate explicit recovery-policy decision (with
+the wallet's confirmation-depth policy), never implied by `RECONCILED`
+alone. All 10 states and the confirmation/verification/reorg invariants
+are BFS-model-checked (`formal-model/`: 26,322 paths explored, all
+invariants hold).
 
 ## 9. Verification & validation
 Each security claim maps to a reproducible test (`prototype/test_qmigrate.py`,
-27 tests, all passing at v0.2): valid PQ & hybrid migrations; destination
+33 tests, all passing at v0.2): valid PQ & hybrid migrations; destination
 substitution; PQ→classical downgrade; incomplete hybrid; unknown/old
 algorithm; intent replay; cross-network (genesis) replay; expiry; signer
 rollback; budget exhaustion; restored-device compact-path misuse;
 seed-in-evidence rejection; over-amount; unsigned source; QMR determinism,
-binding, tamper detection; lifecycle illegal jumps, UNKNOWN recovery,
-competing-spend conflict. Acceptance targets for a research prototype —
+binding (incl. confirming-block hash), tamper detection and v1 rejection;
+byte-order (internal vs RPC display); HYBRID_AND→PQ_ONLY explicit-policy-
+change gating; stateful reservation-before-release and sibling-restore
+cases; lifecycle illegal jumps, UNKNOWN recovery, competing-spend
+conflict, and reorg withdrawal/re-reconciliation (orphaned, competing,
+and replaced-with-tx variants). Acceptance targets for a research prototype —
 100% rejection of the designed negative cases, deterministic vectors,
 zero secret leakage *in the tested set* — are met by construction here and
 must not be over-generalised beyond the test set. Roadmap to production
