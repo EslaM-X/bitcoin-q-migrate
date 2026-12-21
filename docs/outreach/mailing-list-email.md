@@ -32,7 +32,7 @@ imply CONFIRMED and CONFIRMED does not imply VERIFIED.
 Reference materials (public repository, MIT code / CC BY 4.0 docs):
 - Paper: Q-Migrate v0.2
 - Prior-art elimination matrix, including explicit falsification conditions
-- threat model, specifications, Python reference validator, 33 adversarial
+- threat model, specifications, Python reference validator, 38 adversarial
   tests, deterministic vectors, BFS model-checker for lifecycle invariants
 
 My specific questions for the list:

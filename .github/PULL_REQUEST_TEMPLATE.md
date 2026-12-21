@@ -6,7 +6,7 @@
 
 ## Testing
 <!-- How tested: unit tests added? vectors regenerated? model checker run?
-     Example: cd prototype && python3 -m unittest test_qmigrate -v  (33 tests) -->
+     Example: cd prototype && python3 -m unittest test_qmigrate -v  (38 tests) -->
 
 ## Checklist
 - [ ] I understand and can explain this change (disclose AI assistance if used)

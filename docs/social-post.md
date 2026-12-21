@@ -21,7 +21,7 @@ Inactivity is not lost ownership: NoActivity ≠ LostOwnership
 
 This is an open-source research proposal — endorsed by no one yet, and
 requesting technical criticism before anything else.
-Paper, reference validator, and 33 adversarial tests are ready for review:
+Paper, reference validator, and 38 adversarial tests are ready for review:
 https://github.com/EslaM-X/bitcoin-q-migrate
 
 #Bitcoin #Quantum #Crypto #Web3

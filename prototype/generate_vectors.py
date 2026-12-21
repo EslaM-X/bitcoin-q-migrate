@@ -51,6 +51,8 @@ def main() -> None:
             "genesis_hash_rpc_display": ctx.genesis_hash[::-1].hex(),
             "block_height": rcpt.block_height,
             "confirming_block_hash": rcpt.confirm_block_hash.hex(),
+            "txid": rcpt.txid.hex(),
+            "qmr_version": rcpt.version,
         },
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)

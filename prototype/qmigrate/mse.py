@@ -486,3 +486,72 @@ class StateMachine:
 
     def can(self, event: str) -> bool:
         return event in TRANSITIONS[self.state]
+
+
+# --------------------------------------------------------------------------
+# Signer attestation (specification/signer-attestation.md)
+# Coordinator-verifiable evidence per stateful signature. Attestation alone
+# does NOT prove a cloned device cannot reuse state (see spec); it makes
+# rollback and cross-device counter collisions DETECTABLE by a coordinator
+# that has seen the device's previous attestations.
+# --------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class SignerAttestation:
+    device_id: bytes                 # 32, stable per-device identifier
+    counter: int                     # counter value this signature consumes
+    last_seen_counter: int           # durable high-water mark before signing
+    restored: bool
+    sibling_restored: bool
+    reserved_before_release: bool
+    path: str                        # "compact" | "fallback"
+    algo_id: str
+
+    def canonical_encode(self) -> bytes:
+        flags = ((1 << 0) if self.restored else 0) | ((1 << 1) if self.sibling_restored else 0) \
+            | ((1 << 2) if self.reserved_before_release else 0)
+        return b"".join([
+            _lp(0x01, self.device_id),
+            _lp(0x02, self.counter.to_bytes(8, "big")),
+            _lp(0x03, self.last_seen_counter.to_bytes(8, "big")),
+            _lp(0x04, bytes([flags])),
+            _lp(0x05, self.path.encode()),
+            _lp(0x06, self.algo_id.encode()),
+        ])
+
+    def attestation_hash(self) -> bytes:
+        return _sha(b"QMATT1" + self.canonical_encode())
+
+
+def evaluate_attestation_sequence(atts: list[SignerAttestation]) -> list[str]:
+    """Coordinator checks over an ordered attestation sequence.
+
+    Returns error codes (empty = pass): ATT-01 counter rollback within an
+    attestation, ATT-02 compact after restore, ATT-03 compact without
+    durable reservation, ATT-04 compact with possible sibling restore,
+    ATT-05 same counter presented by two different devices (clone reuse),
+    ATT-06 per-device sequence counter not strictly increasing.
+    The stateless fallback path is exempt from ATT-02..04.
+    """
+    errors: list[str] = []
+    seen_counter_device: dict[int, bytes] = {}
+    last_by_device: dict[bytes, int] = {}
+    for a in atts:
+        if a.path == "compact":
+            if a.counter <= a.last_seen_counter:
+                errors.append("MSE-ERR-ATT-01")
+            if a.restored:
+                errors.append("MSE-ERR-ATT-02")
+            if not a.reserved_before_release:
+                errors.append("MSE-ERR-ATT-03")
+            if a.sibling_restored:
+                errors.append("MSE-ERR-ATT-04")
+            prev = last_by_device.get(a.device_id)
+            if prev is not None and a.counter <= prev:
+                errors.append("MSE-ERR-ATT-06")
+            last_by_device[a.device_id] = a.counter
+            owner = seen_counter_device.get(a.counter)
+            if owner is not None and owner != a.device_id:
+                errors.append("MSE-ERR-ATT-05")
+            seen_counter_device[a.counter] = a.device_id
+    return errors

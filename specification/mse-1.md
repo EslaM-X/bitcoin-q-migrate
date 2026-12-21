@@ -96,7 +96,9 @@ the fallback rule.
 Rationale: backup/restore rollback is the known catastrophic misuse mode
 of stateful hash-based signing (see SHRINCS design notes). Stateless
 schemes skip this check. Software wallets unable to guarantee durable
-monotonic state MUST NOT offer compact stateful paths.
+monotonic state MUST NOT offer compact stateful paths. The per-signature
+evidence record coordinators verify (including cross-device clone
+detection, ATT-05) is specified in `signer-attestation.md` (`QMATT1`).
 
 ## 7. Replay / context
 Each intent carries a 32-byte single-use `intent_id`, `expires_at_height`,

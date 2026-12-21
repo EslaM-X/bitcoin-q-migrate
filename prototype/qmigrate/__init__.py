@@ -18,6 +18,8 @@ from .mse import (
     StatefulSignerState,
     StateMachine,
     State,
+    SignerAttestation,
+    evaluate_attestation_sequence,
     canonical_destination_commitment,
     toy_sign,
     toy_verify,
@@ -27,5 +29,6 @@ __all__ = [
     "ALLOWED_ALGORITHMS", "POLICY_RANK", "ChainContext", "Destination",
     "MigrationIntent", "MSEValidator", "MSEError", "QMRReceipt",
     "SourceUTXO", "StatefulSignerState", "StateMachine", "State",
+    "SignerAttestation", "evaluate_attestation_sequence",
     "canonical_destination_commitment", "toy_sign", "toy_verify",
 ]

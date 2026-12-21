@@ -10,8 +10,9 @@ from dataclasses import replace
 from qmigrate.mse import (
     MAINNET_GENESIS, MAINNET_GENESIS_DISPLAY, POLICY_CLASSICAL, POLICY_HYBRID, POLICY_PQ,
     ChainContext, Destination, MigrationIntent, MSEValidator, SourceUTXO,
-    StatefulSignerState, State, StateMachine, build_receipt,
-    canonical_destination_commitment, make_authorizations,
+    SignerAttestation, StatefulSignerState, State, StateMachine, build_receipt,
+    canonical_destination_commitment, evaluate_attestation_sequence,
+    make_authorizations,
 )
 
 MAIN = bytes.fromhex(MAINNET_GENESIS)
@@ -319,6 +320,77 @@ class TestLifecycle(unittest.TestCase):
             sm.fire(ev)
         sm.fire("reorg_orphaned")
         self.assertEqual(sm.state, State.UNKNOWN)
+
+
+class TestAttestation(unittest.TestCase):
+    def _att(self, dev=b"A" * 32, counter=1, last=0, restored=False,
+             sibling=False, reserved=True, path="compact"):
+        return SignerAttestation(dev, counter, last, restored, sibling,
+                                 reserved, path, "SHRINCS")
+
+    def test_valid_sequence_passes(self):
+        atts = [self._att(counter=1, last=0), self._att(counter=2, last=1),
+                self._att(counter=3, last=2, path="fallback")]
+        self.assertEqual(evaluate_attestation_sequence(atts), [])
+        self.assertEqual(len(self._att().attestation_hash()), 32)
+
+    def test_rollback_and_clone_detected(self):
+        # per-device sequence rollback
+        seq = [self._att(counter=5, last=4), self._att(counter=3, last=5)]
+        self.assertIn("MSE-ERR-ATT-06", evaluate_attestation_sequence(seq))
+        # same counter from two different devices = clone/restore reuse
+        clone = [self._att(dev=b"A" * 32, counter=7, last=6),
+                 self._att(dev=b"B" * 32, counter=7, last=6)]
+        self.assertIn("MSE-ERR-ATT-05", evaluate_attestation_sequence(clone))
+        # rollback inside a single attestation
+        self.assertIn("MSE-ERR-ATT-01",
+                      evaluate_attestation_sequence([self._att(counter=2, last=2)]))
+
+    def test_compact_guards(self):
+        self.assertIn("MSE-ERR-ATT-03", evaluate_attestation_sequence(
+            [self._att(reserved=False)]))
+        self.assertIn("MSE-ERR-ATT-04", evaluate_attestation_sequence(
+            [self._att(sibling=True)]))
+        self.assertIn("MSE-ERR-ATT-02", evaluate_attestation_sequence(
+            [self._att(restored=True)]))
+        # stateless fallback is exempt from the compact-only guards
+        ok = self._att(restored=True, sibling=True, reserved=False, path="fallback")
+        self.assertEqual(evaluate_attestation_sequence([ok]), [])
+
+
+class TestStandaloneVerifier(unittest.TestCase):
+    """prototype/verifier.py imports nothing from qmigrate/: an independent
+    auditor code path reproducing the vectors (hunterinvariants Q4)."""
+
+    def _load(self):
+        import importlib.util
+        import pathlib
+        spec = importlib.util.spec_from_file_location(
+            "qmigrate_verifier", pathlib.Path(__file__).parent / "verifier.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def _vectors(self):
+        import json
+        import pathlib
+        p = pathlib.Path(__file__).parent.parent / "test-vectors" / "vectors.json"
+        return json.loads(p.read_text())
+
+    def test_verifier_matches_published_vectors(self):
+        mod = self._load()
+        self.assertEqual(mod.verify_vectors_data(self._vectors()), [])
+
+    def test_verifier_rejects_tampered_vectors(self):
+        import copy
+        mod = self._load()
+        bad = copy.deepcopy(self._vectors())
+        bad["valid_migration"]["qmr_hash_hex"] = "00" * 32
+        self.assertTrue(mod.verify_vectors_data(bad))
+        bad2 = copy.deepcopy(self._vectors())
+        bad2["valid_migration"]["genesis_hash_rpc_display"] = \
+            bad2["valid_migration"]["genesis_hash"]  # wrong order claim
+        self.assertTrue(mod.verify_vectors_data(bad2))
 
 
 if __name__ == "__main__":
