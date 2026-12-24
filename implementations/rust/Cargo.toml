@@ -1,0 +1,7 @@
+[package]
+name = "qmverify"
+version = "0.1.0"
+edition = "2021"
+description = "Independent, zero-dependency Rust verifier for Q-Migrate MSE-1, QMR v2 receipts and lifecycle conformance"
+
+[dependencies]

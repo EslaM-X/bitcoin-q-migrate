@@ -1,0 +1,96 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+env:
+  BITCOIN_CORE_VERSION: "29.0"
+
+jobs:
+  vectors-and-python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python adversarial, fuzz and PSBT suites (50 tests)
+        working-directory: prototype
+        run: python3 -m unittest discover -p "test_*.py" -v
+      - name: Standalone Python auditor verifier
+        working-directory: prototype
+        run: python3 verifier.py
+      - name: Exhaustive bounded lifecycle invariant explorer (I1-I9)
+        run: python3 formal-model/model_check.py
+      - name: Regenerate every deterministic vector (no drift allowed)
+        working-directory: prototype
+        run: |
+          python3 generate_vectors.py
+          python3 generate_negative_vectors.py
+          python3 generate_psbt_example.py
+          git diff --exit-code ../test-vectors/
+      - name: Verify release checksums
+        run: sha256sum -c SHA256SUMS
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Independent zero-dependency Rust verifier
+        working-directory: implementations/rust
+        run: |
+          cargo fmt --check
+          cargo test
+          cargo run
+
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Independent stdlib-only Go verifier
+        working-directory: implementations/go
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+          go run .
+
+  js-demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Offline browser/Node demo conformance
+        working-directory: docs/demo
+        run: node test_demo.mjs
+
+  regtest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download and verify Bitcoin Core
+        run: |
+          set -euo pipefail
+          V="${BITCOIN_CORE_VERSION}"
+          curl -fsSLO "https://bitcoincore.org/bin/bitcoin-core-${V}/SHA256SUMS"
+          curl -fsSLO "https://bitcoincore.org/bin/bitcoin-core-${V}/SHA256SUMS.asc"
+          curl -fsSLO "https://bitcoincore.org/bin/bitcoin-core-${V}/bitcoin-${V}-x86_64-linux-gnu.tar.gz"
+          curl -fsS "https://bitcoincore.org/keys/laanwj-releases.asc" | gpg --import
+          gpg --verify "SHA256SUMS.asc" "SHA256SUMS"
+          grep "bitcoin-${V}-x86_64-linux-gnu.tar.gz" SHA256SUMS | sha256sum -c -
+          tar -xzf "bitcoin-${V}-x86_64-linux-gnu.tar.gz"
+          echo "${PWD}/bitcoin-${V}/bin" >> "${GITHUB_PATH}"
+      - name: Real bitcoind Regtest harness
+        run: |
+          python3 regtest/harness.py
+          python3 -m unittest discover -s regtest -v

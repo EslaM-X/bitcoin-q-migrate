@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use this research, please cite it as below."
+title: "Q-Migrate: A Bitcoin Post-Quantum Migration Safety and Ownership Continuity Framework"
+type: software
+authors:
+  - name: "EslaM-X"
+version: "0.2.3"
+date-released: "2026-12-24"
+license: MIT
+abstract: >-
+  An algorithm-agnostic Migration Safety Envelope (MSE-1), Quantum Migration
+  Receipt format (QMR), lifecycle state machine, and adversarial test suite
+  for verifiable, trustless migration of Bitcoin UTXOs to post-quantum
+  authorization, preserving self-custody and the principle that inactivity
+  does not imply loss of ownership.
+repository-code: "https://github.com/EslaM-X/bitcoin-q-migrate"
+keywords:
+  - bitcoin
+  - post-quantum cryptography
+  - BIP-360
+  - BIP-361
+  - SHRINCS
+  - wallet security
+  - migration safety

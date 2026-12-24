@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+.venv/
+*.o
+*.rlib
+*.rmeta
+*.d
+*.exe
+*.pdb
+# Rust build artifacts
+implementations/rust/target/
+# Node / OS noise
+node_modules/
+Thumbs.db
+.DS_Store
+# Local temp regtest data
+regtest/.tmp-*
+

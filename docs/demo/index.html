@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Q-Migrate / MSE-1 — Offline Interactive Demo</title>
+<meta name="description" content="Self-contained offline interactive demo of Q-Migrate: pure-JS SHA-256, canonical QMR v2 TLV encoding, MSE-1 predicate and lifecycle state machine.">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="eyebrow">
+      <span class="badge warn">Independent research v0.2 — not a BIP, not adopted, no consensus change requested</span>
+      <span class="badge">100% offline · zero dependencies · no crypto.subtle</span>
+    </div>
+    <h1>Q-Migrate <span class="tag">/ MSE-1 interactive demo</span></h1>
+    <p class="lead"><strong>Your Keys. Your Coins. Your Migration. No Central Authority.</strong></p>
+    <p class="muted">Every verdict, hash, TLV byte and lifecycle state on this page is computed live in your browser
+      by <code>./qmigrate.js</code> (pure-JS FIPS 180-4 SHA-256). No CDN, no fonts, no network, no pre-baked pass/fail strings.</p>
+  </header>
+
+  <section class="panel" id="scenarios-panel">
+    <div class="panel-head">
+      <div><h2><span class="num">1</span> Scenarios</h2><p class="muted">Select an adversarial or conformance scenario. All outputs recompute immediately.</p></div>
+      <div class="head-meta"><span class="badge" id="engine-badge">loading engine…</span></div>
+    </div>
+    <div id="scenario-groups" class="scenario-groups"></div>
+  </section>
+
+  <div id="scenario-brief" class="brief" aria-live="polite"></div>
+
+  <div class="grid two">
+    <section class="panel" id="mse-panel">
+      <div class="panel-head">
+        <div><h2><span class="num">2</span> MSE-1 predicate</h2><p class="muted">Nine fail-closed checks in normative order, with named error codes.</p></div>
+      </div>
+      <div id="mse-verdict" class="verdict"></div>
+      <div id="mse-errors" class="error-list"></div>
+      <h3 class="sub">Checks 1 – 9 <span class="muted">(plus chain binding)</span></h3>
+      <div id="mse-checks" class="checks"></div>
+      <h3 class="sub">Input delta <span class="muted">vs. published vector baseline</span></h3>
+      <div id="mse-diff" class="diff"></div>
+    </section>
+
+    <section class="panel" id="qmr-panel">
+      <div class="panel-head">
+        <div><h2><span class="num">3</span> QMR v2 receipt</h2><p class="muted"><code>QMRHash = SHA256("QMR2" ‖ CanonicalEncode(E))</code></p></div>
+      </div>
+      <div class="toggle-row">
+        <span class="muted label">Hash field byte order (0x02 / 0x0B):</span>
+        <div class="segmented" id="order-toggle" role="group" aria-label="Byte order mode">
+          <button type="button" data-order="internal" class="active">Internal (canonical)</button>
+          <button type="button" data-order="display">RPC display hex</button>
+        </div>
+      </div>
+      <div id="order-rule" class="rule"></div>
+      <div id="qmr-hash-box" class="hash-box"></div>
+      <div id="qmr-compare" class="compare"></div>
+      <h3 class="sub">Canonical TLV hex <span class="muted">(u16be length · big-endian integers · 32-byte internal hashes)</span></h3>
+      <div id="tlv-hex" class="hex-block"></div>
+      <h3 class="sub">TLV breakdown <span class="muted">field id / name / length / value</span></h3>
+      <div class="table-wrap">
+        <table class="tlv-table">
+          <thead><tr><th>ID</th><th>Field</th><th>Len</th><th>Value</th><th>Notes</th></tr></thead>
+          <tbody id="tlv-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel" id="lifecycle-panel">
+    <div class="panel-head">
+      <div><h2><span class="num">4</span> Lifecycle state machine</h2><p class="muted">Normative state graph from <code>specification/state-machine.md</code>; RECONCILED is not terminal.</p></div>
+      <div class="head-meta"><span class="badge" id="lifecycle-state-badge">—</span></div>
+    </div>
+    <div id="lifecycle-graph" class="lifecycle-graph"></div>
+    <div class="stepper" id="stepper">
+      <button type="button" id="step-prev" class="btn">◀ Prev</button>
+      <button type="button" id="step-next" class="btn btn-accent">Next event ▶</button>
+      <button type="button" id="step-reset" class="btn">Reset</button>
+      <span class="step-counter muted" id="step-counter"></span>
+    </div>
+    <div id="illegal-alert" class="illegal-alert" hidden></div>
+    <div class="grid two tight">
+      <div>
+        <h3 class="sub">Event history <span class="muted">(click a step to jump)</span></h3>
+        <ol id="history" class="history"></ol>
+        <h3 class="sub">Legal events from current state <span class="muted">(derived from TRANSITIONS)</span></h3>
+        <div id="event-buttons" class="event-buttons"></div>
+      </div>
+      <div>
+        <h3 class="sub">QMR receipt ledger <span class="muted">(stale receipts retained for audit)</span></h3>
+        <div id="ledger" class="ledger"></div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <p>Bitcoin must evolve its cryptography without surrendering ownership, decentralization, or verifiability.<br>
+      Verify Before Migration. Prove After Migration. Hold When Ownership Is Uncertain.</p>
+    <p class="muted">Inputs mirror <code>test-vectors/vectors.json</code> and <code>test-vectors/negative.json</code>.
+      Toy MAC signatures in the reference prototype are simulation stand-ins, not production cryptography.
+      Independent research by EslaM-X · Code MIT · documentation CC BY 4.0.</p>
+  </footer>
+
+</div>
+<script src="./demo.js" defer></script>
+</body>
+</html>

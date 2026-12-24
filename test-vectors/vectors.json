@@ -1,0 +1,36 @@
+{
+  "description": "Deterministic Q-Migrate test vectors. Toy MAC signatures are simulation stand-ins, NOT production cryptography.",
+  "valid_migration": {
+    "algo_id": "SLH-DSA-128s",
+    "algo_version": 1,
+    "block_height": 900001,
+    "checks": {
+      "amounts": true,
+      "binding": true,
+      "explicit_policy_change": true,
+      "hybrid_completeness": true,
+      "no_secret_leakage": true,
+      "ownership": true,
+      "policy_monotonicity": true,
+      "pq_algorithm": true,
+      "replay_context": true,
+      "stateful_signer": true
+    },
+    "confirming_block_hash": "361fba56e6866679c86939901ab205925a2fee5a4e3a3ea84024060d15e0cec9",
+    "destination_amount_sats": 99000,
+    "destination_commitment": "ceb5f103459733492422415f17c8bf03e3aac8bb517b226c796b92ddd0a30294",
+    "errors": [],
+    "fee_sats": 1000,
+    "genesis_hash": "6fe28c0ab6f1b372c1a6a246ae63f74f931e8365e15a089c68d6190000000000",
+    "genesis_hash_rpc_display": "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+    "mse_passed": true,
+    "network": "mainnet",
+    "policy": "PQ_ONLY",
+    "qmr_canonical_encode_hex": "010001020200206fe28c0ab6f1b372c1a6a246ae63f74f931e8365e15a089c68d61900000000000300205a2aa70a66073cb3e21e8ed0e965fd547dfea1bf568617ccd83bf55e7561afa404000400000002050020ceb5f103459733492422415f17c8bf03e3aac8bb517b226c796b92ddd0a3029406000750515f4f4e4c5907000c534c482d4453412d313238730800020001090020d5db7da175c94cc707ff01d04bc0b1905d34b02852166cfa8e53513a632dda370a0004000dbba10b0020361fba56e6866679c86939901ab205925a2fee5a4e3a3ea84024060d15e0cec9",
+    "qmr_hash_hex": "e343a1e45daf9f59cb3fa2734cc66538f0cc7282219ddf9a1d2c54acc9e7ec70",
+    "qmr_version": 2,
+    "source_txid": "5a2aa70a66073cb3e21e8ed0e965fd547dfea1bf568617ccd83bf55e7561afa4",
+    "source_vout": 2,
+    "txid": "d5db7da175c94cc707ff01d04bc0b1905d34b02852166cfa8e53513a632dda37"
+  }
+}
